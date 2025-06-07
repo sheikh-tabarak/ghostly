@@ -28,19 +28,20 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true); // Initialize loading to true
   const router = useRouter();
 
   useEffect(() => {
     let unsubscribeProfile: Unsubscribe | undefined;
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
       if (user) {
-        // User is signed in, fetch their profile from Firestore
+        setCurrentUser(user);
+        setLoading(true); // Explicitly set loading to true while we fetch/verify profile
+        
         const userDocRef = doc(db, "users", user.uid);
         
-        // Clean up previous profile listener if any (e.g., if auth state changed rapidly)
+        // Clean up previous profile listener if any
         if (unsubscribeProfile) {
           unsubscribeProfile();
         }
@@ -52,17 +53,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             console.error("No such user profile document!");
             setUserProfile(null);
           }
-          setLoading(false);
+          setLoading(false); // Profile fetch attempt complete
         }, (error) => {
           console.error("Error fetching user profile:", error);
           setUserProfile(null);
-          setLoading(false);
+          setLoading(false); // Profile fetch attempt complete (with error)
         });
       } else {
         // User is signed out
+        setCurrentUser(null);
         setUserProfile(null);
         if (unsubscribeProfile) {
-          unsubscribeProfile(); // Clean up profile listener if user logs out
+          unsubscribeProfile(); 
           unsubscribeProfile = undefined;
         }
         setLoading(false);
@@ -88,15 +90,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   const logout = async () => {
-    setLoading(true);
+    setLoading(true); // Set loading to true when logout process starts
     try {
       await auth.signOut();
-      // onAuthStateChanged will handle setting currentUser and userProfile to null,
-      // and also setLoading(false).
+      // onAuthStateChanged will handle setting currentUser, userProfile to null,
+      // and setLoading(false).
       router.push('/login'); // Redirect to login after logout
     } catch (error) {
       console.error("Error signing out: ", error);
-      setLoading(false); // Explicitly set loading to false on error
+      setLoading(false); // Explicitly set loading to false on error during logout
     }
   };
   
