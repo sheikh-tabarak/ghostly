@@ -19,13 +19,22 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
+// const firebaseConfig = {
+//   apiKey: "YOUR_API_KEY_HERE", // REPLACE THIS
+//   authDomain: "YOUR_AUTH_DOMAIN_HERE", // REPLACE THIS
+//   projectId: "YOUR_PROJECT_ID_HERE", // REPLACE THIS
+//   storageBucket: "YOUR_STORAGE_BUCKET_HERE", // REPLACE THIS
+//   messagingSenderId: "YOUR_MESSAGING_SENDER_ID_HERE", // REPLACE THIS
+//   appId: "YOUR_APP_ID_HERE", // REPLACE THIS
+// };
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY_HERE", // REPLACE THIS
-  authDomain: "YOUR_AUTH_DOMAIN_HERE", // REPLACE THIS
-  projectId: "YOUR_PROJECT_ID_HERE", // REPLACE THIS
-  storageBucket: "YOUR_STORAGE_BUCKET_HERE", // REPLACE THIS
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID_HERE", // REPLACE THIS
-  appId: "YOUR_APP_ID_HERE", // REPLACE THIS
+  apiKey: "AIzaSyBlB4C4fY439X9nhl3tHYqnp8Ojpsr52ME",
+  authDomain: "whispernet-1c947.firebaseapp.com",
+  projectId: "whispernet-1c947",
+  storageBucket: "whispernet-1c947.firebasestorage.app",
+  messagingSenderId: "964416051193",
+  appId: "1:964416051193:web:ab0928eaefd31540844f28",
+  measurementId: "G-KSMJQS1CLB"
 };
 
 // Initialize Firebase
