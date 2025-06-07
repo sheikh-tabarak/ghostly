@@ -1,86 +1,83 @@
+
 "use client";
 
 import React from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
-import { MoreVertical, Phone, Video, UserX, UserCheck } from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useToast } from '@/hooks/use-toast';
-
-interface User {
-  name: string;
-  username: string;
-  avatar?: string;
-  status?: 'online' | 'offline' | 'away';
-}
-
-interface Friend extends User {
-  id: string;
-}
+// import { Button } from '@/components/ui/button';
+// import { MoreVertical, UserX, UserCheck } from 'lucide-react'; // Phone, Video removed
+// import {
+//   DropdownMenu,
+//   DropdownMenuContent,
+//   DropdownMenuItem,
+//   DropdownMenuSeparator,
+//   DropdownMenuTrigger,
+// } from "@/components/ui/dropdown-menu";
+// import { useToast } from '@/hooks/use-toast';
+import type { Chat } from '@/types/chat';
+import type { UserProfile } from '@/contexts/AuthContext';
 
 interface ChatHeaderProps {
-  user: Friend | null;
-  onBlockUser?: (userId: string) => void;
-  onUnblockUser?: (userId: string) => void;
-  isBlocked?: boolean;
+  selectedChat: Chat | null;
+  currentUser: UserProfile | null;
+  // onBlockUser?: (userId: string) => void; // Simplified for now
+  // onUnblockUser?: (userId: string) => void; // Simplified for now
+  // isBlocked?: boolean; // Simplified for now
 }
 
-export function ChatHeader({ user, onBlockUser, onUnblockUser, isBlocked }: ChatHeaderProps) {
-  const { toast } = useToast();
+export function ChatHeader({ selectedChat, currentUser }: ChatHeaderProps) {
+  // const { toast } = useToast();
 
-  if (!user) {
+  if (!selectedChat || !currentUser) {
     return (
-      <div className="p-4 border-b bg-card flex items-center justify-between h-[73px]">
+      <div className="p-4 border-b bg-card flex items-center justify-between h-[73px] shadow-sm">
         <p className="font-semibold text-lg font-headline">Select a chat</p>
       </div>
     );
   }
+
+  const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser.uid);
+  const otherParticipantInfo = otherParticipantUid ? selectedChat.participantInfo[otherParticipantUid] : null;
+
+  if (!otherParticipantInfo) {
+     return (
+      <div className="p-4 border-b bg-card flex items-center justify-between h-[73px] shadow-sm">
+        <p className="font-semibold text-lg font-headline">Loading chat...</p>
+      </div>
+    );
+  }
   
-  const handleBlockToggle = () => {
-    if (isBlocked) {
-      onUnblockUser?.(user.id);
-      toast({ title: `${user.name} unblocked`, description: `You can now message ${user.name}.`});
-    } else {
-      onBlockUser?.(user.id);
-      toast({ title: `${user.name} blocked`, description: `You will no longer receive messages from ${user.name}.`, variant: "destructive" });
-    }
-  };
+  // const handleBlockToggle = () => {
+  //   if (!otherParticipantUid) return;
+  //   if (isBlocked) {
+  //     onUnblockUser?.(otherParticipantUid);
+  //     toast({ title: `${otherParticipantInfo.name} unblocked`, description: `You can now message ${otherParticipantInfo.name}.`});
+  //   } else {
+  //     onBlockUser?.(otherParticipantUid);
+  //     toast({ title: `${otherParticipantInfo.name} blocked`, description: `You will no longer receive messages from ${otherParticipantInfo.name}.`, variant: "destructive" });
+  //   }
+  // };
 
   return (
     <div className="p-4 border-b bg-card flex items-center justify-between shadow-sm">
       <div className="flex items-center">
         <Avatar className="h-10 w-10 mr-3">
-          <AvatarImage src={user.avatar || `https://placehold.co/40x40.png?text=${user.name.charAt(0)}`} alt={user.name} data-ai-hint="user avatar" />
-          <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
+          <AvatarImage src={otherParticipantInfo.avatar || `https://placehold.co/40x40.png?text=${otherParticipantInfo.name.charAt(0)}`} alt={otherParticipantInfo.name} data-ai-hint="user avatar" />
+          <AvatarFallback>{otherParticipantInfo.name.charAt(0)}</AvatarFallback>
         </Avatar>
         <div>
-          <h2 className="font-semibold text-lg font-headline">{user.name}</h2>
+          <h2 className="font-semibold text-lg font-headline">{otherParticipantInfo.name}</h2>
           <p className="text-xs text-muted-foreground">
-            {user.status === 'online' ? (
-              <span className="text-green-500">Online</span>
-            ) : user.status === 'away' ? (
-              <span className="text-yellow-500">Away</span>
+            @{otherParticipantInfo.username}
+            {/* Status display can be added later if presence is implemented */}
+            {/* {otherParticipantInfo.status === 'online' ? (
+              <span className="text-green-500 ml-2">Online</span>
             ) : (
-              'Offline'
-            )}
+              <span className="text-gray-400 ml-2">Offline</span>
+            )} */}
           </p>
         </div>
       </div>
-      <div className="flex items-center space-x-2">
-        {/* Optional: Call buttons, disabled for MVP
-        <Button variant="ghost" size="icon" disabled>
-          <Phone className="h-5 w-5" />
-        </Button>
-        <Button variant="ghost" size="icon" disabled>
-          <Video className="h-5 w-5" />
-        </Button>
-        */}
+      {/* <div className="flex items-center space-x-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon">
@@ -96,7 +93,7 @@ export function ChatHeader({ user, onBlockUser, onUnblockUser, isBlocked }: Chat
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
+      </div> */}
     </div>
   );
 }
