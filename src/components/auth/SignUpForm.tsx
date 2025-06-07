@@ -1,7 +1,7 @@
 
 "use client";
 
-import React from "react"; // Added React import
+import React from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
@@ -65,10 +65,6 @@ export function SignUpForm() {
     const dummyEmail = `${values.username.toLowerCase()}@whispernet.app`; // Create a dummy email
 
     try {
-      // Check if username already exists (optional, but good practice)
-      // This would require a server-side check or a specific Firestore rule.
-      // For simplicity, we'll skip this for now, but Firestore rules should enforce username uniqueness.
-
       const userCredential = await createUserWithEmailAndPassword(auth, dummyEmail, values.password);
       const user = userCredential.user;
 
@@ -85,9 +81,9 @@ export function SignUpForm() {
 
       toast({
         title: "Account Created!",
-        description: "Welcome to WhisperNet! You can now log in.",
+        description: "Welcome to WhisperNet! Redirecting you to chat...",
       });
-      router.push("/login");
+      router.push("/chat"); // Redirect to chat page directly
 
     } catch (error: any) {
       console.error("Sign up error:", error);
