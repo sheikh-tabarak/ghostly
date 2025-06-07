@@ -3,7 +3,7 @@
 
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, Unsubscribe } from 'firebase/firestore'; // Added Unsubscribe type
 import { auth, db } from '@/lib/firebase';
 import { useRouter } from 'next/navigation';
 
@@ -32,19 +32,25 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const router = useRouter();
 
   useEffect(() => {
+    let unsubscribeProfile: Unsubscribe | undefined;
+
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       if (user) {
         // User is signed in, fetch their profile from Firestore
         const userDocRef = doc(db, "users", user.uid);
-        // Use onSnapshot to listen for real-time profile updates
-        const unsubscribeProfile = onSnapshot(userDocRef, (docSnap) => {
+        
+        // Clean up previous profile listener if any (e.g., if auth state changed rapidly)
+        if (unsubscribeProfile) {
+          unsubscribeProfile();
+        }
+
+        unsubscribeProfile = onSnapshot(userDocRef, (docSnap) => {
           if (docSnap.exists()) {
             setUserProfile({ uid: user.uid, ...docSnap.data() } as UserProfile);
           } else {
-            // This case might happen if user record created in Auth but not Firestore, or deleted.
             console.error("No such user profile document!");
-            setUserProfile(null); 
+            setUserProfile(null);
           }
           setLoading(false);
         }, (error) => {
@@ -52,29 +58,45 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setUserProfile(null);
           setLoading(false);
         });
-        // Return cleanup function for profile listener
-        return () => unsubscribeProfile();
       } else {
         // User is signed out
         setUserProfile(null);
+        if (unsubscribeProfile) {
+          unsubscribeProfile(); // Clean up profile listener if user logs out
+          unsubscribeProfile = undefined;
+        }
         setLoading(false);
       }
+    }, (error) => { // Error callback for onAuthStateChanged itself
+      console.error("Firebase onAuthStateChanged error:", error);
+      setCurrentUser(null);
+      setUserProfile(null);
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+        unsubscribeProfile = undefined;
+      }
+      setLoading(false);
     });
 
     // Cleanup subscription on unmount
-    return () => unsubscribeAuth();
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+      }
+    };
   }, []);
 
   const logout = async () => {
     setLoading(true);
     try {
       await auth.signOut();
-      // onAuthStateChanged will handle setting currentUser and userProfile to null
+      // onAuthStateChanged will handle setting currentUser and userProfile to null,
+      // and also setLoading(false).
       router.push('/login'); // Redirect to login after logout
     } catch (error) {
       console.error("Error signing out: ", error);
-    } finally {
-      // setLoading(false); // Handled by onAuthStateChanged
+      setLoading(false); // Explicitly set loading to false on error
     }
   };
   
