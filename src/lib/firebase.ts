@@ -1,30 +1,36 @@
 
-// TODO: Replace with your actual Firebase project configuration
-// Ensure you have environment variables set up for this, e.g., in a .env.local file
-// NEXT_PUBLIC_FIREBASE_API_KEY="YOUR_API_KEY"
-// NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="YOUR_AUTH_DOMAIN"
-// NEXT_PUBLIC_FIREBASE_PROJECT_ID="YOUR_PROJECT_ID"
-// NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET="YOUR_STORAGE_BUCKET"
-// NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="YOUR_MESSAGING_SENDER_ID"
-// NEXT_PUBLIC_FIREBASE_APP_ID="YOUR_APP_ID"
+// IMPORTANT: REPLACE WITH YOUR ACTUAL FIREBASE PROJECT CONFIGURATION
+// These are placeholder values. Your application will not connect to Firebase
+// or function correctly until you replace them with your project's credentials.
+//
+// How to get your Firebase config:
+// 1. Go to the Firebase Console (https://console.firebase.google.com/).
+// 2. Select your project (or create a new one).
+// 3. Go to Project Settings (click the gear icon).
+// 4. In the "General" tab, under "Your apps", find your web app (or add one).
+// 5. The config object (apiKey, authDomain, etc.) will be displayed there.
+// 6. Copy these values and replace the placeholders below.
+//
+// ALSO, ENSURE YOU HAVE ENABLED:
+// - Firestore Database in your Firebase project.
+// - Email/Password Authentication in Firebase Authentication > Sign-in method.
 
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+  apiKey: "YOUR_API_KEY_HERE", // REPLACE THIS
+  authDomain: "YOUR_AUTH_DOMAIN_HERE", // REPLACE THIS
+  projectId: "YOUR_PROJECT_ID_HERE", // REPLACE THIS
+  storageBucket: "YOUR_STORAGE_BUCKET_HERE", // REPLACE THIS
+  messagingSenderId: "YOUR_MESSAGING_SENDER_ID_HERE", // REPLACE THIS
+  appId: "YOUR_APP_ID_HERE", // REPLACE THIS
 };
 
-// Log the config to help diagnose issues
-console.log('Firebase Config Being Used:', firebaseConfig);
-
 // Initialize Firebase
+// We check if apps have already been initialized to prevent re-initialization errors,
+// especially common in Next.js with HMR (Hot Module Replacement).
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 const auth = getAuth(app);
 const db = getFirestore(app);
