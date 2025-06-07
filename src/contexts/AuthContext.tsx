@@ -50,11 +50,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           if (docSnap.exists()) {
             setUserProfile({ uid: user.uid, ...docSnap.data() } as UserProfile);
           } else {
-            console.error("No such user profile document!");
+            console.info("User profile document not found on initial check, will update if it appears."); // Changed from console.error
             setUserProfile(null);
           }
           setLoading(false); // Profile fetch attempt complete
-        }, (error) => {
+        }, (error) => { // Error for onSnapshot
           console.error("Error fetching user profile:", error);
           setUserProfile(null);
           setLoading(false); // Profile fetch attempt complete (with error)
