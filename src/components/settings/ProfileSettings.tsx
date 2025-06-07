@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect } from 'react';
@@ -7,48 +8,29 @@ import * as z from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from '@/hooks/use-toast';
-import { UploadCloud } from 'lucide-react';
+import { Loader2 } from 'lucide-react'; // Removed UploadCloud as we're not doing file uploads yet
+import { useAuth, UserProfile } from '@/contexts/AuthContext';
+import { doc, updateDoc, getDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 const profileFormSchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters.").max(50, "Full name too long."),
-  username: z.string().min(3, "Username must be at least 3 characters.").max(20, "Username too long.").regex(/^[a-zA-Z0-9_]+$/, "Invalid characters."),
-  statusMessage: z.string().max(100, "Status message too long.").optional(),
-  avatarUrl: z.string().url("Invalid URL.").optional().or(z.literal('')),
+  username: z.string(), // Username is not editable here, fetched from AuthContext
+  statusMessage: z.string().max(100, "Status message too long.").optional().nullable(),
+  avatarUrl: z.string().url("Invalid URL for avatar.").optional().or(z.literal('')).nullable(),
 });
 
 type ProfileFormValues = z.infer<typeof profileFormSchema>;
 
-interface User {
-  name: string;
-  username: string;
-  avatar?: string;
-  statusMessage?: string;
-}
-
 export function ProfileSettings() {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const { userProfile, loading: authLoading, currentUser } = useAuth();
   const [previewAvatar, setPreviewAvatar] = useState<string | undefined>(undefined);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
-
-  useEffect(() => {
-    const storedUser = localStorage.getItem("whispernet-user");
-    if (storedUser) {
-      const parsedUser = JSON.parse(storedUser);
-      setCurrentUser(parsedUser);
-      form.reset({
-        fullName: parsedUser.name || "",
-        username: parsedUser.username || "",
-        statusMessage: parsedUser.statusMessage || "",
-        avatarUrl: parsedUser.avatar || "",
-      });
-      setPreviewAvatar(parsedUser.avatar);
-    }
-  }, []);
 
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
@@ -60,38 +42,69 @@ export function ProfileSettings() {
     },
   });
 
-  const onSubmit = (data: ProfileFormValues) => {
-    console.log("Profile updated:", data);
-    // Simulate saving to backend / localStorage
-    if (currentUser) {
-      const updatedUser = {
-        ...currentUser,
-        name: data.fullName,
-        username: data.username, // Note: username changes might need careful handling for uniqueness
-        statusMessage: data.statusMessage,
-        avatar: data.avatarUrl,
-      };
-      localStorage.setItem("whispernet-user", JSON.stringify(updatedUser));
-      setCurrentUser(updatedUser);
+  useEffect(() => {
+    if (userProfile) {
+      form.reset({
+        fullName: userProfile.name || "",
+        username: userProfile.username || "",
+        statusMessage: userProfile.statusMessage || "",
+        avatarUrl: userProfile.avatar || "",
+      });
+      setPreviewAvatar(userProfile.avatar);
+    }
+  }, [userProfile, form]);
+
+  const onSubmit = async (data: ProfileFormValues) => {
+    if (!currentUser) {
+      toast({ title: "Error", description: "You must be logged in to update your profile.", variant: "destructive" });
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const userDocRef = doc(db, "users", currentUser.uid);
+      await updateDoc(userDocRef, {
+        name: data.fullName, // 'name' field in Firestore
+        statusMessage: data.statusMessage || "", // Ensure empty string if null/undefined
+        avatar: data.avatarUrl || "", // Ensure empty string if null/undefined
+      });
       toast({ title: "Profile Updated", description: "Your profile information has been saved." });
+    } catch (error) {
+      console.error("Profile update error:", error);
+      toast({ title: "Update Failed", description: "Could not update profile. Please try again.", variant: "destructive" });
+    } finally {
+      setIsSubmitting(false);
     }
   };
   
-  const handleAvatarChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        setPreviewAvatar(result);
-        form.setValue("avatarUrl", result); // In real app, upload then set URL
-      };
-      reader.readAsDataURL(file);
-    }
-  };
+  // const handleAvatarFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  //   // File upload logic would go here. For now, we use URL input.
+  //   const file = event.target.files?.[0];
+  //   if (file) {
+  //     const reader = new FileReader();
+  //     reader.onloadend = () => {
+  //       const result = reader.result as string;
+  //       setPreviewAvatar(result);
+  //       form.setValue("avatarUrl", result); // In real app, upload then set URL
+  //     };
+  //     reader.readAsDataURL(file);
+  //   }
+  // };
 
 
-  if (!currentUser) return <div>Loading profile...</div>;
+  if (authLoading || !userProfile) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-headline text-2xl">Profile Settings</CardTitle>
+          <CardDescription>Manage your account details and preferences.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex justify-center items-center py-10">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </CardContent>
+      </Card>
+    );
+  }
+  
 
   return (
     <Card>
@@ -104,37 +117,27 @@ export function ProfileSettings() {
           <CardContent className="space-y-6">
             <div className="flex flex-col items-center space-y-4">
               <Avatar className="h-24 w-24">
-                <AvatarImage src={previewAvatar || `https://placehold.co/96x96.png?text=${currentUser.name.charAt(0)}`} alt={currentUser.name} data-ai-hint="user large_avatar" />
-                <AvatarFallback>{currentUser.name.charAt(0)}</AvatarFallback>
+                <AvatarImage src={previewAvatar || `https://placehold.co/96x96.png?text=${userProfile.name.charAt(0)}`} alt={userProfile.name} data-ai-hint="user large_avatar" />
+                <AvatarFallback>{userProfile.name.charAt(0)}</AvatarFallback>
               </Avatar>
               <FormField
                 control={form.control}
                 name="avatarUrl"
                 render={({ field }) => (
                   <FormItem className="w-full max-w-xs">
-                    <FormLabel htmlFor="avatar-upload" className="sr-only">Upload Avatar</FormLabel>
+                    <FormLabel htmlFor="avatar-url-input">Avatar Image URL</FormLabel>
                      <FormControl>
-                        {/* This is a mock. Real implementation would upload the file. */}
                         <Input 
-                            id="avatar-upload-url" 
-                            placeholder="Enter image URL or upload" 
+                            id="avatar-url-input" 
+                            placeholder="https://example.com/avatar.png" 
                             {...field} 
+                            value={field.value ?? ''} // Handle null value from schema
                             onChange={(e) => { field.onChange(e); setPreviewAvatar(e.target.value); }}
                             className="text-sm"
+                            disabled={isSubmitting}
                         />
                     </FormControl>
-                    {/* For actual file upload:
-                    <Button type="button" variant="outline" className="w-full" onClick={() => document.getElementById('avatar-file-input')?.click()}>
-                      <UploadCloud className="mr-2 h-4 w-4" /> Change Avatar
-                    </Button>
-                    <Input 
-                        id="avatar-file-input" 
-                        type="file" 
-                        className="hidden" 
-                        accept="image/*" 
-                        onChange={handleAvatarChange} 
-                    />
-                    */}
+                    <FormDescription>Enter a URL for your avatar image.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -148,7 +151,7 @@ export function ProfileSettings() {
                 <FormItem>
                   <FormLabel>Full Name</FormLabel>
                   <FormControl>
-                    <Input {...field} />
+                    <Input {...field} disabled={isSubmitting} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -163,7 +166,7 @@ export function ProfileSettings() {
                   <FormControl>
                     <Input {...field} disabled />
                   </FormControl>
-                  <FormDescription>Username cannot be changed (for this demo).</FormDescription>
+                  <FormDescription>Username cannot be changed.</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -175,7 +178,12 @@ export function ProfileSettings() {
                 <FormItem>
                   <FormLabel>Status Message</FormLabel>
                   <FormControl>
-                    <Textarea placeholder="What's on your mind?" {...field} />
+                    <Textarea 
+                      placeholder="What's on your mind?" 
+                      {...field} 
+                      value={field.value ?? ''} // Handle null value
+                      disabled={isSubmitting}
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -183,7 +191,9 @@ export function ProfileSettings() {
             />
           </CardContent>
           <CardFooter>
-            <Button type="submit" className="ml-auto">Save Changes</Button>
+            <Button type="submit" className="ml-auto" disabled={isSubmitting}>
+              {isSubmitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save Changes"}
+            </Button>
           </CardFooter>
         </form>
       </Form>

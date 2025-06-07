@@ -1,35 +1,29 @@
+
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react'; // Removed useState as currentUser comes from context
 import { AppShell } from '@/components/layout/AppShell';
 import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { BlockedUsersSettings } from '@/components/settings/BlockedUsers';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { UserCircle, ListChecks } from "lucide-react";
+import { UserCircle, ListChecks, Loader2 } from "lucide-react";
 import { useRouter } from 'next/navigation';
-
-interface User {
-  name: string;
-  username: string;
-  avatar?: string;
-}
+import { useAuth } from '@/contexts/AuthContext'; // Import useAuth
 
 export default function SettingsPage() {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const { currentUser, userProfile, loading } = useAuth(); // Use AuthContext
   const router = useRouter();
 
   useEffect(() => {
-    const storedUser = localStorage.getItem("whispernet-user");
-    if (storedUser) {
-      setCurrentUser(JSON.parse(storedUser));
-    } else {
-      router.push('/login');
+    if (!loading && !currentUser) {
+      router.push('/login'); // Redirect if not logged in and loading is complete
     }
-  }, [router]);
+  }, [currentUser, loading, router]);
   
-  if (!currentUser) {
+  if (loading || !userProfile) { // Show loading if auth state is loading or profile not yet fetched
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background">
+      <div className="flex flex-col items-center justify-center min-h-screen bg-background">
+         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
         <p className="text-lg text-primary">Loading settings...</p>
       </div>
     );
@@ -54,7 +48,8 @@ export default function SettingsPage() {
               </TabsTrigger>
             </TabsList>
             <TabsContent value="profile" className="animate-fadeIn">
-              <ProfileSettings />
+              {/* ProfileSettings will use useAuth to get user data */}
+              <ProfileSettings /> 
             </TabsContent>
             <TabsContent value="blocked-users" className="animate-fadeIn">
               <BlockedUsersSettings />

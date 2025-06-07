@@ -1,8 +1,30 @@
+
+"use client";
 import { LoginForm } from "@/components/auth/LoginForm";
 import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Loader2 } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 
 export default function LoginPage() {
+  const { currentUser, loading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!loading && currentUser) {
+      router.push("/chat"); // Redirect to chat if already logged in
+    }
+  }, [currentUser, loading, router]);
+
+  if (loading || currentUser) { // Show loader or nothing if redirecting
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4">
+        <Loader2 className="h-12 w-12 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4 animate-fadeIn">
       <Link href="/" className="absolute top-6 left-6 flex items-center text-sm text-primary hover:underline">

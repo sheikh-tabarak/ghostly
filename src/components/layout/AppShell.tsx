@@ -1,9 +1,10 @@
+
 "use client";
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Home, MessageSquareText, Search, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Home, MessageSquareText, Search, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -18,55 +19,48 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth, UserProfile } from '@/contexts/AuthContext'; // Import useAuth
 
-interface User {
-  name: string;
-  username: string;
-  avatar?: string;
-  status?: 'online' | 'offline' | 'away';
-}
-
-interface Friend extends User {
-  id: string;
+// Keeping mockFriends for now, will be replaced with Firestore data later
+interface Friend extends UserProfile {
+  id: string; // This might be the UID from UserProfile
   lastMessage?: string;
   lastMessageTime?: string;
   unreadCount?: number;
+  status?: 'online' | 'offline' | 'away';
 }
 
 const mockFriends: Friend[] = [
-  { id: '1', name: 'Alice Wonderland', username: 'alice_w', avatar: 'https://placehold.co/40x40.png?text=AW', status: 'online', lastMessage: 'Hey, how are you?', lastMessageTime: '10:30 AM', unreadCount: 2 },
-  { id: '2', name: 'Bob The Builder', username: 'bob_b', avatar: 'https://placehold.co/40x40.png?text=BB', status: 'offline', lastMessage: 'See you later!', lastMessageTime: 'Yesterday' },
-  { id: '3', name: 'Charlie Brown', username: 'charlie_b', avatar: 'https://placehold.co/40x40.png?text=CB', status: 'away', lastMessage: 'Okay, sounds good.', lastMessageTime: 'Mon' },
-  { id: '4', name: 'Diana Prince', username: 'diana_p', avatar: 'https://placehold.co/40x40.png?text=DP', status: 'online', lastMessage: 'Can you send me the file?', lastMessageTime: '9:15 AM' },
+  { id: '1', uid: 'mock1', name: 'Alice Wonderland', username: 'alice_w', avatar: 'https://placehold.co/40x40.png?text=AW', status: 'online', lastMessage: 'Hey, how are you?', lastMessageTime: '10:30 AM', unreadCount: 2 },
+  { id: '2', uid: 'mock2', name: 'Bob The Builder', username: 'bob_b', avatar: 'https://placehold.co/40x40.png?text=BB', status: 'offline', lastMessage: 'See you later!', lastMessageTime: 'Yesterday' },
+  { id: '3', uid: 'mock3', name: 'Charlie Brown', username: 'charlie_b', avatar: 'https://placehold.co/40x40.png?text=CB', status: 'away', lastMessage: 'Okay, sounds good.', lastMessageTime: 'Mon' },
+  { id: '4', uid: 'mock4', name: 'Diana Prince', username: 'diana_p', avatar: 'https://placehold.co/40x40.png?text=DP', status: 'online', lastMessage: 'Can you send me the file?', lastMessageTime: '9:15 AM' },
 ];
+
 
 interface AppShellProps {
   children: React.ReactNode;
-  activeChatUser?: Friend | null;
-  onSelectChat?: (friend: Friend) => void;
+  activeChatUser?: Friend | null; // This will eventually be UserProfile type
+  onSelectChat?: (friend: Friend) => void; // This will eventually take UserProfile
 }
 
 export function AppShell({ children, activeChatUser, onSelectChat }: AppShellProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const { userProfile, loading: authLoading, logout } = useAuth(); // Use AuthContext
   const [searchTerm, setSearchTerm] = useState('');
   const router = useRouter();
   const { toast } = useToast();
 
   useEffect(() => {
-    const storedUser = localStorage.getItem("whispernet-user");
-    if (storedUser) {
-      setCurrentUser(JSON.parse(storedUser));
-    } else {
-      // router.push('/login'); // Redirect if no user
+    if (!authLoading && !userProfile) {
+      // router.push('/login'); // Handled by pages themselves or a higher order component
     }
-  }, [router]);
+  }, [userProfile, authLoading, router]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("whispernet-user");
-    setCurrentUser(null);
+  const handleLogout = async () => {
+    await logout(); // Use logout from AuthContext
     toast({ title: "Logged Out", description: "You have been successfully logged out." });
-    router.push('/login');
+    // Router push is handled within logout or by page redirection
   };
 
   const filteredFriends = mockFriends.filter(friend =>
@@ -76,13 +70,16 @@ export function AppShell({ children, activeChatUser, onSelectChat }: AppShellPro
   
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
 
-  if (!currentUser) {
-    // Optionally show a loading spinner or redirect immediately
-    // For now, to avoid hydration issues with immediate redirect in useEffect,
-    // we can return null or a loading indicator.
-    // However, since this is a layout component, it's better to handle auth guarding at page level.
-    // return <div className="flex items-center justify-center min-h-screen">Loading user...</div>;
+  if (authLoading) {
+     return (
+      <div className="flex h-screen w-screen items-center justify-center bg-background">
+        <Loader2 className="h-12 w-12 animate-spin text-primary" />
+      </div>
+    );
   }
+
+  // UserProfile is the source of truth for current user display
+  const displayUser = userProfile;
 
 
   return (
@@ -107,18 +104,18 @@ export function AppShell({ children, activeChatUser, onSelectChat }: AppShellPro
           </Button>
         </div>
 
-        {isSidebarOpen && currentUser && (
+        {isSidebarOpen && displayUser && (
           <div className="p-4 border-b border-sidebar-border">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="w-full justify-start h-auto py-2 px-3">
                   <Avatar className="h-10 w-10 mr-3">
-                    <AvatarImage src={currentUser.avatar || `https://placehold.co/40x40.png?text=${currentUser.name.charAt(0)}`} alt={currentUser.name} data-ai-hint="profile avatar" />
-                    <AvatarFallback>{currentUser.name.charAt(0)}</AvatarFallback>
+                    <AvatarImage src={displayUser.avatar || `https://placehold.co/40x40.png?text=${displayUser.name.charAt(0)}`} alt={displayUser.name} data-ai-hint="profile avatar" />
+                    <AvatarFallback>{displayUser.name.charAt(0)}</AvatarFallback>
                   </Avatar>
                   <div className="text-left">
-                    <p className="font-semibold text-sm">{currentUser.name}</p>
-                    <p className="text-xs text-muted-foreground">@{currentUser.username}</p>
+                    <p className="font-semibold text-sm">{displayUser.name}</p>
+                    <p className="text-xs text-muted-foreground">@{displayUser.username}</p>
                   </div>
                   <ChevronDown className="ml-auto h-4 w-4 opacity-50" />
                 </Button>
@@ -158,7 +155,7 @@ export function AppShell({ children, activeChatUser, onSelectChat }: AppShellPro
           <nav className={cn("py-2", isSidebarOpen ? "px-4" : "px-0 md:px-2")}>
             {filteredFriends.map((friend) => (
               <Button
-                key={friend.id}
+                key={friend.id} // Will become friend.uid when using real data
                 variant={activeChatUser?.id === friend.id ? "secondary" : "ghost"}
                 className={cn("w-full justify-start mb-1 h-auto py-2", isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12")}
                 onClick={() => onSelectChat && onSelectChat(friend)}
@@ -171,7 +168,7 @@ export function AppShell({ children, activeChatUser, onSelectChat }: AppShellPro
                 {isSidebarOpen && (
                   <div className="text-left flex-1 overflow-hidden">
                     <p className="font-medium text-sm truncate">{friend.name}</p>
-                    <p className="text-xs text-muted-foreground truncate">{friend.lastMessage || `@{friend.username}`}</p>
+                    <p className="text-xs text-muted-foreground truncate">{friend.lastMessage || `@${friend.username}`}</p>
                   </div>
                 )}
                 {isSidebarOpen && friend.unreadCount && friend.unreadCount > 0 && (
@@ -181,7 +178,7 @@ export function AppShell({ children, activeChatUser, onSelectChat }: AppShellPro
                 )}
               </Button>
             ))}
-            {!isSidebarOpen && (
+            {!isSidebarOpen && displayUser && ( // Only show these if user is logged in
               <div className="flex flex-col items-center mt-4 space-y-2">
                  <Link href="/settings">
                     <Button variant="ghost" size="icon" title="Settings">
@@ -205,9 +202,16 @@ export function AppShell({ children, activeChatUser, onSelectChat }: AppShellPro
               <Menu className="h-6 w-6" />
             </Button>
             <h1 className="font-headline text-xl font-bold text-primary">
-              {activeChatUser ? activeChatUser.name : "WhisperNet"}
+              {activeChatUser ? activeChatUser.name : (displayUser ? "WhisperNet" : "")}
             </h1>
-            <UserCircle className="h-6 w-6 text-muted-foreground" /> {/* Placeholder for current user avatar/menu */}
+            {displayUser ? (
+              <Avatar className="h-8 w-8">
+                 <AvatarImage src={displayUser.avatar || `https://placehold.co/32x32.png?text=${displayUser.name.charAt(0)}`} alt={displayUser.name} />
+                 <AvatarFallback>{displayUser.name.charAt(0)}</AvatarFallback>
+              </Avatar>
+            ) : (
+              <UserCircle className="h-6 w-6 text-muted-foreground" />
+            )}
         </header>
         {children}
       </div>
