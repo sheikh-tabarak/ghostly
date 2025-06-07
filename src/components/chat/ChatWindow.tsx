@@ -5,7 +5,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ChatHeader } from './ChatHeader';
 import { MessageBubble, Message } from './MessageBubble';
 import { ChatInput } from './ChatInput';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, MessageSquareText } from 'lucide-react'; // Added MessageSquareText
 import { Button } from '../ui/button';
 
 interface User {
