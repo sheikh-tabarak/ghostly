@@ -41,12 +41,12 @@ export default function HomePage() {
             <CardDescription>Join WhisperNet today and chat anonymously.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col sm:flex-row gap-4 justify-center p-6">
-            <Link href="/signup" legacyBehavior passHref>
+            <Link href="/signup">
               <Button size="lg" className="w-full sm:w-auto font-medium">
                 Sign Up
               </Button>
             </Link>
-            <Link href="/login" legacyBehavior passHref>
+            <Link href="/login">
               <Button variant="outline" size="lg" className="w-full sm:w-auto font-medium">
                 Log In
               </Button>

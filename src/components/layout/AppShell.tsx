@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Home, MessageSquareText, Search, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, ChevronRight } from 'lucide-react';
+import { Home, MessageSquareText, Search, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -183,7 +183,7 @@ export function AppShell({ children, activeChatUser, onSelectChat }: AppShellPro
             ))}
             {!isSidebarOpen && (
               <div className="flex flex-col items-center mt-4 space-y-2">
-                 <Link href="/settings" passHref legacyBehavior>
+                 <Link href="/settings">
                     <Button variant="ghost" size="icon" title="Settings">
                         <Settings className="h-5 w-5" />
                     </Button>
