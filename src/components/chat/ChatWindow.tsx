@@ -107,17 +107,11 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
       };
 
       if (otherParticipantUid) {
-        // Ensure participantInfo for the other user exists or is initialized before incrementing
-        // This defensively creates the unreadCount field if it's missing.
-        const currentOtherParticipantInfo = selectedChat.participantInfo[otherParticipantUid];
-        if (currentOtherParticipantInfo && typeof currentOtherParticipantInfo.unreadCount === 'undefined') {
-           updateData[`participantInfo.${otherParticipantUid}.unreadCount`] = 1;
-        } else {
-           updateData[`participantInfo.${otherParticipantUid}.unreadCount`] = increment(1);
-        }
+        // Always use increment(1). Firestore handles initialization if the field doesn't exist or isn't a number.
+        updateData[`participantInfo.${otherParticipantUid}.unreadCount`] = increment(1);
 
         // Update other participant's name/avatar if available, in case it changed
-        // This might be better handled by a separate profile update mechanism though
+        // This is less critical for unread count but good for keeping participantInfo fresh
         if (selectedChat.participantInfo[otherParticipantUid]?.name) {
            updateData[`participantInfo.${otherParticipantUid}.name`] = selectedChat.participantInfo[otherParticipantUid].name;
         }
@@ -127,7 +121,6 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
         if (selectedChat.participantInfo[otherParticipantUid]?.avatar) {
            updateData[`participantInfo.${otherParticipantUid}.avatar`] = selectedChat.participantInfo[otherParticipantUid].avatar || '';
         }
-
       }
 
       await updateDoc(chatDocRef, updateData);
