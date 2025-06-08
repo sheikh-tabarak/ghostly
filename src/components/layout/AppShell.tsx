@@ -1,9 +1,9 @@
 
 "use client";
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation'; // Added useParams
 import { Home, MessageSquareText, Search, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, ChevronLeft, ChevronRight, Loader2, ShieldCheck, MessageCircle, ListFilter } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -44,28 +44,33 @@ import type { Chat, ParticipantInfo } from '@/types/chat';
 
 interface AppShellProps {
   children: React.ReactNode;
-  selectedChat?: Chat | null;
-  onSelectChat?: (chat: Chat) => void;
+  initialChats?: Chat[]; // Chats to display in sidebar, provided by layout
+  activeChatId?: string | null; // ID of the currently active chat, from URL
+  onSelectChat?: (chat: Chat) => void; // Function to handle chat selection (navigation)
 }
 
 type ChatViewFilter = 'active' | 'blocked' | 'all';
 
-export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps) {
+export function AppShell({ children, initialChats = [], activeChatId, onSelectChat }: AppShellProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const { currentUser, userProfile, loading: authLoading, logout } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
-  const [chatConversations, setChatConversations] = useState<Chat[]>([]);
-  const [sidebarLoading, setSidebarLoading] = useState(true);
+  // chatConversations will now primarily be fed by initialChats or live updates if AppShell directly listens
+  const [chatConversations, setChatConversations] = useState<Chat[]>(initialChats);
+  const [sidebarLoading, setSidebarLoading] = useState(true); // Manages loading state for chats in sidebar
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [chatViewFilter, setChatViewFilter] = useState<ChatViewFilter>('active');
   const router = useRouter();
   const { toast } = useToast();
+  // const params = useParams(); // Get router params
+  // const activeChatIdFromUrl = typeof params?.id === 'string' ? params.id : null;
 
-  const getOtherParticipant = useMemo(() => (chat: Chat): ParticipantInfo | null => {
+
+  const getOtherParticipant = useCallback((chat: Chat): ParticipantInfo | null => {
     if (!currentUser) return null;
     const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
-    return otherUid ? chat.participantInfo[otherUid] : null;
+    return otherUid && chat.participantInfo ? chat.participantInfo[otherUid] : null;
   }, [currentUser]);
 
   useEffect(() => {
@@ -74,9 +79,9 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     }
   }, [currentUser, authLoading, router]);
 
-
+  // Listen for real-time chat updates for the sidebar
   useEffect(() => {
-    if (currentUser) {
+    if (currentUser && userProfile) {
       setSidebarLoading(true);
       const chatsRef = collection(db, "chats");
       const q = query(
@@ -90,22 +95,10 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
         querySnapshot.forEach((docSnap) => {
           const data = docSnap.data();
           const otherParticipantUid = data.participants.find((uid: string) => uid !== currentUser.uid);
-          // Ensure participantInfo for the other user exists and is not null/undefined
           if (data.participantInfo && otherParticipantUid && data.participantInfo[otherParticipantUid]) {
-            convos.push({
-              id: docSnap.id,
-              participants: data.participants,
-              participantInfo: data.participantInfo,
-              lastMessageText: data.lastMessageText,
-              lastMessageTimestamp: data.lastMessageTimestamp,
-              lastMessageSenderId: data.lastMessageSenderId,
-              createdAt: data.createdAt,
-              updatedAt: data.updatedAt,
-            } as Chat);
+            convos.push({ id: docSnap.id, ...data } as Chat);
           } else {
-             // This can happen if a chat was created but one participant's info wasn't fully populated
-             // Or if a user account involved in the chat was deleted.
-            console.warn(`Chat document ${docSnap.id} missing complete participantInfo for participant: ${otherParticipantUid}. Chat participants: ${data.participants.join(', ')}`);
+            console.warn(`Chat document ${docSnap.id} missing complete participantInfo for participant: ${otherParticipantUid}.`);
           }
         });
         setChatConversations(convos);
@@ -118,10 +111,30 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
       return () => unsubscribe();
     } else {
-      setChatConversations([]);
+      setChatConversations([]); // Clear chats if no user
       setSidebarLoading(false);
     }
-  }, [currentUser, toast]);
+  }, [currentUser, userProfile, toast]);
+
+
+  // Reset unread count when a chat becomes active (selected)
+  useEffect(() => {
+    if (activeChatId && currentUser && userProfile) {
+      const activeConvo = chatConversations.find(c => c.id === activeChatId);
+      if (activeConvo) {
+        const currentParticipantInfo = activeConvo.participantInfo[currentUser.uid];
+        if (currentParticipantInfo && (currentParticipantInfo.unreadCount ?? 0) > 0) {
+          const chatDocRef = doc(db, "chats", activeChatId);
+          updateDoc(chatDocRef, {
+            [`participantInfo.${currentUser.uid}.unreadCount`]: 0,
+          }).catch(error => {
+            console.error("Error resetting unread count:", error);
+          });
+        }
+      }
+    }
+  }, [activeChatId, currentUser, userProfile, chatConversations]);
+
 
   useEffect(() => {
     if (!searchTerm.trim()) {
@@ -139,15 +152,16 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       setIsSearching(true);
       try {
         const usersRef = collection(db, "users");
-        const q = query(
+        const qUsers = query(
           usersRef,
           where("username", ">=", searchTerm.toLowerCase()),
           where("username", "<=", searchTerm.toLowerCase() + "\uf8ff"),
           limit(10)
         );
-        const querySnapshot = await getDocs(q);
+        const querySnapshot = await getDocs(qUsers);
         const users: UserProfile[] = [];
         querySnapshot.forEach((docSnap) => {
+          // Exclude self and users blocked by current user
           if (docSnap.id !== currentUser.uid && !userProfile.blockedUsers?.includes(docSnap.id)) { 
             users.push({ uid: docSnap.id, ...docSnap.data() } as UserProfile);
           }
@@ -169,23 +183,10 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     return () => clearTimeout(debounceTimer);
   }, [searchTerm, currentUser, userProfile, toast]);
 
-  useEffect(() => {
-    if (selectedChat && currentUser && userProfile && onSelectChat) {
-      const currentParticipantInfo = selectedChat.participantInfo[currentUser.uid];
-      if (currentParticipantInfo && (currentParticipantInfo.unreadCount ?? 0) > 0) {
-        const chatDocRef = doc(db, "chats", selectedChat.id);
-        updateDoc(chatDocRef, {
-          [`participantInfo.${currentUser.uid}.unreadCount`]: 0,
-        }).catch(error => {
-          console.error("Error resetting unread count:", error);
-        });
-      }
-    }
-  }, [selectedChat, currentUser, userProfile, onSelectChat]);
-
 
   const handleLogout = async () => {
     await logout();
+    // router.push('/login'); // AuthContext logout now handles redirect
     toast({ title: "Logged Out", description: "You have been successfully logged out." });
   };
 
@@ -194,30 +195,30 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
   const displayedConversations = useMemo(() => {
     let convos = chatConversations;
 
-    if (userProfile) {
+    if (userProfile && currentUser) { // Added currentUser check
       if (chatViewFilter === 'active') {
         convos = convos.filter(chat => {
-          const otherUid = chat.participants.find(uid => uid !== currentUser?.uid);
+          const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
           return otherUid ? !userProfile.blockedUsers?.includes(otherUid) : true;
         });
       } else if (chatViewFilter === 'blocked') {
         convos = convos.filter(chat => {
-          const otherUid = chat.participants.find(uid => uid !== currentUser?.uid);
+          const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
           return otherUid ? userProfile.blockedUsers?.includes(otherUid) : false;
         });
       }
     }
     // 'all' filter shows all original conversations (already filtered by participant)
 
-    if (!searchTerm.trim()) return convos;
+    if (!searchTerm.trim() || searchResults.length > 0) return convos; // Show existing chats if search yields users
 
     return convos.filter(convo => {
       const otherParticipant = getOtherParticipant(convo);
-      if (!otherParticipant) return false; // Should not happen if participantInfo is guaranteed
+      if (!otherParticipant) return false;
       return otherParticipant.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
              otherParticipant.username.toLowerCase().includes(searchTerm.toLowerCase());
     });
-  }, [chatConversations, userProfile, chatViewFilter, searchTerm, currentUser, getOtherParticipant]);
+  }, [chatConversations, userProfile, currentUser, chatViewFilter, searchTerm, searchResults.length, getOtherParticipant]);
 
 
   const handleStartChat = async (targetUser: UserProfile) => {
@@ -238,21 +239,11 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
     try {
       const chatSnap = await getDoc(chatDocRef);
-
       let chatToSelect: Chat;
 
       if (chatSnap.exists()) {
         const existingChatData = chatSnap.data();
-        chatToSelect = {
-          id: chatSnap.id,
-          participants: existingChatData.participants,
-          participantInfo: existingChatData.participantInfo,
-          lastMessageText: existingChatData.lastMessageText,
-          lastMessageTimestamp: existingChatData.lastMessageTimestamp,
-          lastMessageSenderId: existingChatData.lastMessageSenderId,
-          createdAt: existingChatData.createdAt,
-          updatedAt: existingChatData.updatedAt,
-        };
+        chatToSelect = { id: chatSnap.id, ...existingChatData } as Chat;
       } else {
         const now = serverTimestamp();
         const newChatData = {
@@ -268,7 +259,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               name: targetUser.name,
               username: targetUser.username,
               avatar: targetUser.avatar || '',
-              unreadCount: 0, // New chat, other user has 0 unread initially from current user's perspective
+              unreadCount: 0,
             },
           },
           lastMessageText: '',
@@ -277,26 +268,23 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
           createdAt: now,
           updatedAt: now,
         };
-
         await setDoc(chatDocRef, newChatData);
-
-        chatToSelect = {
-          id: chatId,
-          participants: newChatData.participants,
-          participantInfo: newChatData.participantInfo,
-          lastMessageText: newChatData.lastMessageText,
-          lastMessageTimestamp: Timestamp.now(), 
-          lastMessageSenderId: newChatData.lastMessageSenderId,
-          createdAt: Timestamp.now(), 
-          updatedAt: Timestamp.now(), 
-        };
+        // Create a client-side representation immediately for selection
+        chatToSelect = { 
+            id: chatId, 
+            ...newChatData, 
+            lastMessageTimestamp: Timestamp.now(), // Use client-side for immediate UI
+            createdAt: Timestamp.now(),
+            updatedAt: Timestamp.now()
+        } as Chat;
         toast({ title: "Chat Started", description: `You can now message ${targetUser.name}.` });
       }
       
       if (onSelectChat) {
-        onSelectChat(chatToSelect);
-      } else { // If on a page like /settings, clicking a search result might navigate
-        router.push('/chat'); // Could pass chatId as query param if needed for auto-selection on chat page
+        onSelectChat(chatToSelect); // This will navigate to /chat/[chatId]
+      } else {
+        // Fallback if onSelectChat is not provided (e.g., if AppShell used outside ChatLayout)
+        router.push(`/chat/${chatToSelect.id}`);
       }
       setSearchTerm('');
       setSearchResults([]);
@@ -317,7 +305,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
   const displayUser = userProfile;
 
-  const formatRelativeTime = (timestamp: Timestamp | FieldValue | undefined | null): string => {
+  const formatRelativeTime = (timestamp: Timestamp | FieldValue | Date | undefined | null): string => {
     if (!timestamp) return '';
     let date: Date | null = null;
     if (timestamp instanceof Timestamp) { date = timestamp.toDate(); } 
@@ -462,71 +450,76 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                     No users found for &quot;{searchTerm}&quot;.
                  </div>
             )}
+            
+            {/* Display existing chats only if not actively searching for users or if search term is empty */}
+            {(!searchTerm.trim() || searchResults.length === 0) && (
+              <>
+                {sidebarLoading && displayedConversations.length === 0 ? (
+                  <div className="flex justify-center items-center h-32">
+                    <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                  </div>
+                ) : displayedConversations.length > 0 ? (
+                  displayedConversations.map((chat) => {
+                    const otherParticipant = getOtherParticipant(chat);
+                    if (!otherParticipant) return null; 
 
-            {sidebarLoading && !searchTerm && displayedConversations.length === 0 ? (
-              <div className="flex justify-center items-center h-32">
-                <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              </div>
-            ) : displayedConversations.length > 0 ? (
-              displayedConversations.map((chat) => {
-                const otherParticipant = getOtherParticipant(chat);
-                // It's possible otherParticipant is null if chat data is inconsistent or user deleted
-                if (!otherParticipant) return null; 
-
-                const unreadCountForCurrentUser = currentUser ? chat.participantInfo[currentUser.uid]?.unreadCount ?? 0 : 0;
-                const isCurrentChatSelected = selectedChat?.id === chat.id;
-                
-                return (
-                  <Button
-                    key={chat.id}
-                    variant={isCurrentChatSelected ? "secondary" : "ghost"}
-                    className={cn(
-                        "w-full justify-start mb-1 h-auto py-2 text-card-foreground hover:bg-muted",
-                        isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12",
-                         unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "bg-primary/10 hover:bg-primary/20" : ""
-                    )}
-                    onClick={() => onSelectChat?.(chat)}
-                    title={otherParticipant.name}
-                  >
-                    <Avatar className={cn("h-8 w-8", isSidebarOpen ? "mr-3" : "md:mx-auto")}>
-                      <AvatarImage src={otherParticipant.avatar || `https://placehold.co/32x32.png?text=${otherParticipant.name.charAt(0)}`} alt={otherParticipant.name} data-ai-hint="friend avatar"/>
-                      <AvatarFallback>{otherParticipant.name.charAt(0)}</AvatarFallback>
-                    </Avatar>
-                    {isSidebarOpen && (
-                      <div className="text-left flex-1 overflow-hidden">
-                        <p className={cn("text-sm truncate", unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "font-bold text-primary" : "font-medium")}>
-                            {otherParticipant.name}
-                        </p>
-                        <div className="flex justify-between items-center">
-                          <p className="text-xs text-muted-foreground truncate flex-grow w-0">
-                            {chat.lastMessageSenderId === currentUser?.uid ? "You: " : ""}
-                            {chat.lastMessageText || `@${otherParticipant.username}`}
-                          </p>
-                          {unreadCountForCurrentUser > 0 && !isCurrentChatSelected && (
-                            <span className="ml-2 shrink-0 bg-primary text-primary-foreground text-xs font-bold w-5 h-5 flex items-center justify-center rounded-full">
-                              {unreadCountForCurrentUser > 9 ? '9+' : unreadCountForCurrentUser}
-                            </span>
-                          )}
-                           {!isCurrentChatSelected && (
-                            <span className="text-xs text-muted-foreground/80 ml-2 shrink-0">
-                                {formatRelativeTime(chat.lastMessageTimestamp)}
-                            </span>
-                           )}
-                        </div>
-                      </div>
-                    )}
-                  </Button>
-                );
-              })
-            ) : (
-              isSidebarOpen && !sidebarLoading && (
-                 <div className="p-4 text-center text-sm text-muted-foreground">
-                  {chatViewFilter === 'active' && "No active chats. Search for users to start a conversation!"}
-                  {chatViewFilter === 'blocked' && "You haven't blocked any chats."}
-                  {chatViewFilter === 'all' && "No chats found. Start a new conversation!"}
-                </div>
-              )
+                    const unreadCountForCurrentUser = currentUser && chat.participantInfo[currentUser.uid] ? chat.participantInfo[currentUser.uid]?.unreadCount ?? 0 : 0;
+                    const isCurrentChatSelected = activeChatId === chat.id;
+                    
+                    return (
+                      <Button
+                        key={chat.id}
+                        variant={isCurrentChatSelected ? "secondary" : "ghost"}
+                        className={cn(
+                            "w-full justify-start mb-1 h-auto py-2 text-card-foreground hover:bg-muted",
+                            isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12",
+                            unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "bg-primary/10 hover:bg-primary/20" : ""
+                        )}
+                        onClick={() => onSelectChat?.(chat)}
+                        title={otherParticipant.name}
+                      >
+                        <Avatar className={cn("h-8 w-8", isSidebarOpen ? "mr-3" : "md:mx-auto")}>
+                          <AvatarImage src={otherParticipant.avatar || `https://placehold.co/32x32.png?text=${otherParticipant.name.charAt(0)}`} alt={otherParticipant.name} data-ai-hint="friend avatar"/>
+                          <AvatarFallback>{otherParticipant.name.charAt(0)}</AvatarFallback>
+                        </Avatar>
+                        {isSidebarOpen && (
+                          <div className="text-left flex-1 overflow-hidden">
+                            <p className={cn("text-sm truncate", unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "font-bold text-primary" : "font-medium")}>
+                                {otherParticipant.name}
+                            </p>
+                            <div className="flex justify-between items-center">
+                              <p className="text-xs text-muted-foreground truncate flex-grow w-0">
+                                {chat.lastMessageSenderId === currentUser?.uid ? "You: " : ""}
+                                {chat.lastMessageText || `@${otherParticipant.username}`}
+                              </p>
+                              {unreadCountForCurrentUser > 0 && !isCurrentChatSelected && (
+                                <span className="ml-2 shrink-0 bg-primary text-primary-foreground text-xs font-bold w-5 h-5 flex items-center justify-center rounded-full">
+                                  {unreadCountForCurrentUser > 9 ? '9+' : unreadCountForCurrentUser}
+                                </span>
+                              )}
+                              {!isCurrentChatSelected && (
+                                <span className="text-xs text-muted-foreground/80 ml-2 shrink-0">
+                                    {formatRelativeTime(chat.lastMessageTimestamp)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </Button>
+                    );
+                  })
+                ) : (
+                  isSidebarOpen && !sidebarLoading && (
+                    <div className="p-4 text-center text-sm text-muted-foreground">
+                      {chatViewFilter === 'active' && "No active chats. Search for users to start a conversation!"}
+                      {chatViewFilter === 'blocked' && "You haven't blocked any chats."}
+                      {chatViewFilter === 'all' && "No chats found. Start a new conversation!"}
+                    </div>
+                  )
+                )}
+              </>
             )}
+
 
             {!isSidebarOpen && displayUser && (
               <div className="flex flex-col items-center mt-4 space-y-2">
@@ -550,7 +543,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               <Menu className="h-6 w-6" />
             </Button>
             <h1 className="font-headline text-xl font-bold text-primary">
-              {selectedChat && currentUser && displayUser && onSelectChat ? (getOtherParticipant(selectedChat)?.name || "Chat") : (displayUser ? "WhisperNet" : "")}
+              {activeChatId && currentUser && displayUser && onSelectChat && chatConversations.find(c=>c.id === activeChatId) ? (getOtherParticipant(chatConversations.find(c=>c.id === activeChatId)!)?.name || "Chat") : (displayUser ? "WhisperNet" : "")}
             </h1>
             {displayUser ? (
               <Avatar className="h-8 w-8">

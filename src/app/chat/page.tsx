@@ -1,18 +1,16 @@
 
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import { AppShell } from '@/components/layout/AppShell';
+import React, { useEffect } from 'react';
 import { ChatWindow } from '@/components/chat/ChatWindow';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRouter } from 'next/navigation';
 import { Loader2, AlertTriangle } from 'lucide-react';
-import type { Chat } from '@/types/chat'; // Import Chat type
 import { Button } from '@/components/ui/button';
 
-export default function ChatPage() {
+// This is the page for the base /chat route
+export default function BaseChatPage() {
   const { currentUser, userProfile, loading: authLoading, logout } = useAuth();
-  const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -21,10 +19,7 @@ export default function ChatPage() {
     }
   }, [currentUser, authLoading, router]);
 
-  const handleSelectChat = (chat: Chat) => {
-    setSelectedChat(chat);
-  };
-  
+  // Loading states and profile checks, similar to the dynamic chat page
   if (authLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background">
@@ -34,7 +29,6 @@ export default function ChatPage() {
     );
   }
 
-  // After authLoading is false, if currentUser exists but userProfile doesn't, profile is missing
   if (currentUser && !userProfile) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background p-6 text-center">
@@ -43,14 +37,8 @@ export default function ChatPage() {
         <p className="text-muted-foreground mb-6 max-w-md">
           Your user profile could not be loaded. This might be due to a temporary issue or incomplete sign-up.
         </p>
-        <p className="text-sm text-muted-foreground mb-8">
-          Please try logging out and signing back in. If the problem persists, you might need to sign up again.
-        </p>
         <Button 
-          onClick={async () => {
-            await logout();
-            // router.push('/login'); // AuthContext logout already handles redirect
-          }}
+          onClick={async () => { await logout(); }}
           variant="destructive"
           size="lg"
         >
@@ -60,10 +48,7 @@ export default function ChatPage() {
     );
   }
 
-  // If userProfile is still null here, it means currentUser was also null and redirect should have happened
-  // or the above block for missing profile was hit.
-  // This is a fallback / defensive check, ideally covered by above conditions.
-  if (!userProfile) {
+  if (!userProfile && currentUser) { // Still waiting for profile after auth is resolved for a logged-in user
      return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background">
         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
@@ -71,11 +56,10 @@ export default function ChatPage() {
       </div>
     );
   }
-
-
+  
+  // For the base /chat route, there is no selected chat by default.
+  // ChatWindow will show its default "Welcome to WhisperNet" message.
   return (
-    <AppShell selectedChat={selectedChat} onSelectChat={handleSelectChat}>
-      <ChatWindow currentUser={userProfile} selectedChat={selectedChat} />
-    </AppShell>
+    <ChatWindow currentUser={userProfile} selectedChat={null} />
   );
 }
