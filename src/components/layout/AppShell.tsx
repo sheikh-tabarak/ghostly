@@ -62,6 +62,12 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       router.push('/login');
     }
   }, [currentUser, authLoading, router]);
+  
+  const getOtherParticipant = (chat: Chat): ParticipantInfo | null => {
+    if (!currentUser) return null;
+    const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
+    return otherUid ? chat.participantInfo[otherUid] : null;
+  };
 
   useEffect(() => {
     if (currentUser) {
@@ -77,16 +83,23 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
         const convos: Chat[] = [];
         querySnapshot.forEach((doc) => {
           const data = doc.data();
-          convos.push({
-            id: doc.id,
-            participants: data.participants,
-            participantInfo: data.participantInfo,
-            lastMessageText: data.lastMessageText,
-            lastMessageTimestamp: data.lastMessageTimestamp,
-            lastMessageSenderId: data.lastMessageSenderId,
-            createdAt: data.createdAt,
-            updatedAt: data.updatedAt,
-          } as Chat);
+          // Ensure participantInfo exists and has data for other participant
+          const otherParticipantUid = data.participants.find((uid: string) => uid !== currentUser.uid);
+          if (data.participantInfo && otherParticipantUid && data.participantInfo[otherParticipantUid]) {
+            convos.push({
+              id: doc.id,
+              participants: data.participants,
+              participantInfo: data.participantInfo,
+              lastMessageText: data.lastMessageText,
+              lastMessageTimestamp: data.lastMessageTimestamp,
+              lastMessageSenderId: data.lastMessageSenderId,
+              createdAt: data.createdAt,
+              updatedAt: data.updatedAt,
+            } as Chat);
+          } else {
+            // This can happen if a chat document is malformed or during brief moments of data inconsistency
+            console.warn(`Chat document ${doc.id} missing complete participantInfo for other user.`);
+          }
         });
         setChatConversations(convos);
         setSidebarLoading(false);
@@ -120,10 +133,13 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       try {
         const usersRef = collection(db, "users");
         const lowerSearchTerm = searchTerm.toLowerCase();
+        // Firestore string queries are case-sensitive. For case-insensitive prefix search,
+        // you typically store a lowercase version of the field or use a more complex setup (e.g., third-party search service).
+        // For simplicity, this search will be case-sensitive for the prefix.
         const q = query(
           usersRef,
-          where("username", ">=", lowerSearchTerm),
-          where("username", "<=", lowerSearchTerm + "\uf8ff"),
+          where("username", ">=", searchTerm), // Changed to searchTerm directly, assuming consistent casing or user types it correctly
+          where("username", "<=", searchTerm + "\uf8ff"),
           limit(10)
         );
         const querySnapshot = await getDocs(q);
@@ -158,14 +174,9 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
   
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
 
-  const getOtherParticipant = (chat: Chat): ParticipantInfo | null => {
-    if (!currentUser) return null;
-    const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
-    return otherUid ? chat.participantInfo[otherUid] : null;
-  };
 
   const filteredConversations = chatConversations.filter(convo => {
-    if (!currentUser || !searchTerm.trim()) return true; // Show all if no search term
+    if (!currentUser || !searchTerm.trim()) return true; 
     const otherParticipant = getOtherParticipant(convo);
     if (!otherParticipant) return false;
     return otherParticipant.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -178,7 +189,6 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       return;
     }
     if (currentUser.uid === targetUser.uid) {
-      // toast({ title: "Cannot chat with yourself", variant: "default" }); // Or just do nothing
       return;
     }
   
@@ -218,7 +228,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
             },
           },
           lastMessageText: '',
-          lastMessageTimestamp: now,
+          lastMessageTimestamp: now, 
           lastMessageSenderId: '',
           createdAt: now,
           updatedAt: now,
@@ -226,15 +236,18 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
   
         await setDoc(chatDocRef, newChatData);
         
+        // For optimistic UI update, create a Chat object with current timestamps
+        // serverTimestamp() will be FieldValue, so we use Timestamp.now() for local state.
+        // The onSnapshot listener will then pick up the true server-resolved timestamp.
         const chatToSelect: Chat = {
           id: chatId,
           participants: newChatData.participants,
           participantInfo: newChatData.participantInfo,
           lastMessageText: newChatData.lastMessageText,
-          lastMessageTimestamp: Timestamp.now(), 
+          lastMessageTimestamp: Timestamp.now(), // Optimistic client-side timestamp
           lastMessageSenderId: newChatData.lastMessageSenderId,
-          createdAt: Timestamp.now(), 
-          updatedAt: Timestamp.now(), 
+          createdAt: Timestamp.now(), // Optimistic client-side timestamp
+          updatedAt: Timestamp.now(), // Optimistic client-side timestamp
         };
         onSelectChat(chatToSelect);
         toast({ title: "Chat Started", description: `You can now message ${targetUser.name}.` });
@@ -264,11 +277,10 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     let date: Date | null = null;
     if (timestamp instanceof Timestamp) {
       date = timestamp.toDate();
-    } else if (timestamp instanceof Date) { // Should not happen with Firestore, but good fallback
+    } else if (timestamp instanceof Date) { 
       date = timestamp;
     }
-    // FieldValue (serverTimestamp) won't be a Date until resolved.
-    // onSnapshot will eventually provide a Timestamp.
+    
     if (!date) return 'sending...';
 
 
@@ -404,7 +416,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
             ) : !searchTerm && filteredConversations.length > 0 ? (
               filteredConversations.map((chat) => {
                 const otherParticipant = getOtherParticipant(chat);
-                if (!otherParticipant) return null;
+                if (!otherParticipant) return null; // Should ideally not happen if data is clean
                 return (
                   <Button
                     key={chat.id}
@@ -437,7 +449,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
             ) : (
               isSidebarOpen && !searchTerm && !sidebarLoading && (
                 <div className="p-4 text-center text-sm text-muted-foreground">
-                  No active chats. <br/>Start a new conversation by searching for users.
+                  No active chats yet. <br/>Why not search for a user and start a new conversation?
                 </div>
               )
             )}
@@ -480,4 +492,3 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     </div>
   );
 }
-
