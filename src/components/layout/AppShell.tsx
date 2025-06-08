@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Separator } from '@/components/ui/separator';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,7 +22,20 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth, UserProfile } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, orderBy, Timestamp } from 'firebase/firestore';
+import { 
+  collection, 
+  query, 
+  where, 
+  onSnapshot, 
+  orderBy, 
+  Timestamp,
+  doc,
+  getDoc,
+  setDoc,
+  serverTimestamp,
+  limit,
+  getDocs
+} from 'firebase/firestore';
 import type { Chat, ParticipantInfo } from '@/types/chat';
 
 
@@ -37,6 +51,8 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
   const [searchTerm, setSearchTerm] = useState('');
   const [chatConversations, setChatConversations] = useState<Chat[]>([]);
   const [sidebarLoading, setSidebarLoading] = useState(true);
+  const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
 
@@ -53,7 +69,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       const q = query(
         chatsRef, 
         where("participants", "array-contains", currentUser.uid),
-        orderBy("lastMessageTimestamp", "desc") // Assuming you want to sort by most recent
+        orderBy("lastMessageTimestamp", "desc")
       );
 
       const unsubscribe = onSnapshot(q, (querySnapshot) => {
@@ -86,28 +102,138 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     }
   }, [currentUser, toast]);
 
+  useEffect(() => {
+    if (!searchTerm.trim()) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    if (!currentUser) {
+      setIsSearching(false);
+      return;
+    }
+
+    const performSearch = async () => {
+      setIsSearching(true);
+      try {
+        const usersRef = collection(db, "users");
+        const lowerSearchTerm = searchTerm.toLowerCase();
+        const q = query(
+          usersRef,
+          where("username", ">=", lowerSearchTerm),
+          where("username", "<=", lowerSearchTerm + "\uf8ff"),
+          limit(10)
+        );
+        const querySnapshot = await getDocs(q);
+        const users: UserProfile[] = [];
+        querySnapshot.forEach((doc) => {
+          if (doc.id !== currentUser.uid) { // Exclude current user
+            users.push({ uid: doc.id, ...doc.data() } as UserProfile);
+          }
+        });
+        setSearchResults(users);
+      } catch (error) {
+        console.error("Error searching users:", error);
+        toast({ title: "Search Error", description: "Could not perform user search.", variant: "destructive" });
+        setSearchResults([]);
+      } finally {
+        setIsSearching(false);
+      }
+    };
+
+    const debounceTimer = setTimeout(() => {
+      performSearch();
+    }, 300);
+
+    return () => clearTimeout(debounceTimer);
+  }, [searchTerm, currentUser, toast]);
+
+
   const handleLogout = async () => {
     await logout();
     toast({ title: "Logged Out", description: "You have been successfully logged out." });
-    // router.push('/login') is handled by AuthContext or page-level checks
   };
   
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
 
-  // TODO: Implement actual search functionality against Firestore 'users' collection
   const filteredConversations = chatConversations.filter(convo => {
-    if (!currentUser) return false;
-    const otherParticipantUid = convo.participants.find(uid => uid !== currentUser.uid);
-    if (!otherParticipantUid) return false;
-    const otherParticipant = convo.participantInfo[otherParticipantUid];
+    if (!currentUser || !searchTerm.trim()) return true; // Show all if no search term
+    const otherParticipant = getOtherParticipant(convo);
     if (!otherParticipant) return false;
-
     return otherParticipant.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
            otherParticipant.username.toLowerCase().includes(searchTerm.toLowerCase());
   });
 
+  const handleStartChat = async (targetUser: UserProfile) => {
+    if (!currentUser || !userProfile) {
+      toast({ title: "Error", description: "Current user not found.", variant: "destructive" });
+      return;
+    }
+    if (currentUser.uid === targetUser.uid) {
+      // toast({ title: "Cannot chat with yourself", variant: "default" }); // Or just do nothing
+      return;
+    }
+  
+    const chatId = [currentUser.uid, targetUser.uid].sort().join('_');
+    const chatDocRef = doc(db, "chats", chatId);
+  
+    try {
+      const chatSnap = await getDoc(chatDocRef);
+  
+      if (chatSnap.exists()) {
+        const existingChat = { id: chatSnap.id, ...chatSnap.data() } as Chat;
+        onSelectChat(existingChat);
+      } else {
+        const now = serverTimestamp();
+        const newChatData = {
+          participants: [currentUser.uid, targetUser.uid].sort(),
+          participantInfo: {
+            [currentUser.uid]: {
+              name: userProfile.name,
+              username: userProfile.username,
+              avatar: userProfile.avatar || '',
+            },
+            [targetUser.uid]: {
+              name: targetUser.name,
+              username: targetUser.username,
+              avatar: targetUser.avatar || '',
+            },
+          },
+          lastMessageText: '',
+          lastMessageTimestamp: now,
+          lastMessageSenderId: '',
+          createdAt: now,
+          updatedAt: now,
+        };
+  
+        await setDoc(chatDocRef, newChatData);
+        
+        // Construct a chat object for immediate selection
+        // Server timestamps will be pending, but onSnapshot will provide the final version.
+        const chatToSelect: Chat = {
+          id: chatId,
+          participants: newChatData.participants,
+          participantInfo: newChatData.participantInfo,
+          lastMessageText: newChatData.lastMessageText,
+          lastMessageTimestamp: Timestamp.now(), // Use client timestamp for optimistic UI
+          lastMessageSenderId: newChatData.lastMessageSenderId,
+          createdAt: Timestamp.now(), // Optimistic
+          updatedAt: Timestamp.now(), // Optimistic
+        };
+        onSelectChat(chatToSelect);
+        toast({ title: "Chat Started", description: `You can now message ${targetUser.name}.` });
+      }
+      setSearchTerm(''); 
+      setSearchResults([]);
+    } catch (error) {
+      console.error("Error starting chat:", error);
+      toast({ title: "Chat Error", description: "Could not start or find the chat.", variant: "destructive" });
+    }
+  };
 
-  if (authLoading || !userProfile) { // Still show main loader if auth context is loading
+
+  if (authLoading || !userProfile && currentUser) { 
      return (
       <div className="flex h-screen w-screen items-center justify-center bg-background">
         <Loader2 className="h-12 w-12 animate-spin text-primary" />
@@ -123,18 +249,24 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     return otherUid ? chat.participantInfo[otherUid] : null;
   };
   
-  const formatRelativeTime = (timestamp: Timestamp | undefined): string => {
+  const formatRelativeTime = (timestamp: Timestamp | undefined | null): string => {
     if (!timestamp) return '';
-    const date = timestamp.toDate();
+    // Check if it's a Firestore serverTimestamp placeholder (usually an object with toDate method)
+    // or already a JS Date (e.g. from optimistic update)
+    const date = (timestamp instanceof Timestamp) ? timestamp.toDate() : (timestamp instanceof Date ? timestamp : null);
+    if (!date) return '';
+
+
     const now = new Date();
     const diffSeconds = Math.round((now.getTime() - date.getTime()) / 1000);
     const diffMinutes = Math.round(diffSeconds / 60);
     const diffHours = Math.round(diffMinutes / 60);
     const diffDays = Math.round(diffHours / 24);
 
-    if (diffSeconds < 60) return `${diffSeconds}s ago`;
-    if (diffMinutes < 60) return `${diffMinutes}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffSeconds < 5) return 'now';
+    if (diffSeconds < 60) return `${diffSeconds}s`;
+    if (diffMinutes < 60) return `${diffMinutes}m`;
+    if (diffHours < 24) return `${diffHours}h`;
     if (diffDays === 1) return 'Yesterday';
     if (diffDays < 7) return date.toLocaleDateString([], { weekday: 'short' });
     return date.toLocaleDateString();
@@ -142,13 +274,13 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
 
   return (
-    <div className="flex h-screen bg-background text-foreground">
+    <div className="flex h-screen bg-sidebar-background text-sidebar-foreground">
       <aside className={cn(
-        "bg-sidebar text-sidebar-foreground flex flex-col transition-all duration-300 ease-in-out fixed inset-y-0 left-0 z-30 md:static md:z-auto md:translate-x-0",
+        "bg-card text-card-foreground flex flex-col transition-all duration-300 ease-in-out fixed inset-y-0 left-0 z-30 md:static md:z-auto md:translate-x-0",
         isSidebarOpen ? "w-72" : "w-0 md:w-20",
-        "overflow-hidden border-r border-sidebar-border shadow-lg"
+        "overflow-hidden border-r border-border shadow-lg"
       )}>
-        <div className={cn("flex items-center justify-between p-4 border-b border-sidebar-border", isSidebarOpen ? "" : "md:justify-center")}>
+        <div className={cn("flex items-center justify-between p-4 border-b border-border", isSidebarOpen ? "" : "md:justify-center")}>
           {isSidebarOpen && (
             <Link href="/chat" className="font-headline text-2xl font-bold text-primary">
               WhisperNet
@@ -163,7 +295,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
         </div>
 
         {isSidebarOpen && displayUser && (
-          <div className="p-4 border-b border-sidebar-border">
+          <div className="p-4 border-b border-border">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="w-full justify-start h-auto py-2 px-3">
@@ -178,9 +310,9 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                   <ChevronDown className="ml-auto h-4 w-4 opacity-50" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56">
+              <DropdownMenuContent align="start" className="w-56 bg-card text-card-foreground border-border">
                 <DropdownMenuLabel>My Account</DropdownMenuLabel>
-                <DropdownMenuSeparator />
+                <DropdownMenuSeparator className="bg-border"/>
                 <DropdownMenuItem onSelect={() => router.push('/settings')}>
                   <Settings className="mr-2 h-4 w-4" />
                   <span>Settings</span>
@@ -201,7 +333,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               <Input
                 type="search"
                 placeholder="Search chats or users..."
-                className="pl-10 bg-input"
+                className="pl-10 bg-input text-foreground border-border"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -211,11 +343,52 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
         <ScrollArea className="flex-1">
           <nav className={cn("py-2", isSidebarOpen ? "px-4" : "px-0 md:px-2")}>
-            {sidebarLoading ? (
+            {isSearching && (
               <div className="flex justify-center items-center h-32">
-                <Loader2 className="h-6 w-6 animate-spin text-sidebar-primary" />
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
               </div>
-            ) : filteredConversations.length > 0 ? (
+            )}
+
+            {!isSearching && searchTerm && searchResults.length > 0 && (
+              <div className="pt-2">
+                <p className={cn("text-xs font-medium text-muted-foreground mb-1", isSidebarOpen ? "px-1" : "text-center")}>Users</p>
+                {searchResults.map((user) => (
+                  <Button
+                    key={user.uid}
+                    variant="ghost"
+                    className={cn("w-full justify-start mb-1 h-auto py-2 text-card-foreground hover:bg-muted", isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12")}
+                    onClick={() => handleStartChat(user)}
+                    title={`Chat with ${user.name}`}
+                  >
+                    <Avatar className={cn("h-8 w-8", isSidebarOpen ? "mr-3" : "md:mx-auto")}>
+                      <AvatarImage src={user.avatar || `https://placehold.co/32x32.png?text=${user.name.charAt(0)}`} alt={user.name} data-ai-hint="user avatar search" />
+                      <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
+                    </Avatar>
+                    {isSidebarOpen && (
+                      <div className="text-left flex-1 overflow-hidden">
+                        <p className="font-medium text-sm truncate">{user.name}</p>
+                        <p className="text-xs text-muted-foreground truncate">@{user.username}</p>
+                      </div>
+                    )}
+                  </Button>
+                ))}
+                <Separator className="my-3 bg-border" />
+              </div>
+            )}
+            
+            {!isSearching && searchTerm && searchResults.length === 0 && (
+                 <div className="p-4 text-center text-sm text-muted-foreground">
+                    No users found for &quot;{searchTerm}&quot;.
+                 </div>
+            )}
+
+            {/* Display existing conversations if not searching, or if search yielded results (they are shown above separator) */}
+            {/* Also show if sidebar is loading */}
+            {sidebarLoading && !searchTerm ? (
+              <div className="flex justify-center items-center h-32">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              </div>
+            ) : !searchTerm && filteredConversations.length > 0 ? (
               filteredConversations.map((chat) => {
                 const otherParticipant = getOtherParticipant(chat);
                 if (!otherParticipant) return null;
@@ -223,7 +396,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                   <Button
                     key={chat.id}
                     variant={selectedChat?.id === chat.id ? "secondary" : "ghost"}
-                    className={cn("w-full justify-start mb-1 h-auto py-2", isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12")}
+                    className={cn("w-full justify-start mb-1 h-auto py-2 text-card-foreground hover:bg-muted", isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12")}
                     onClick={() => onSelectChat(chat)}
                     title={otherParticipant.name}
                   >
@@ -245,27 +418,16 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                         </div>
                       </div>
                     )}
-                    {/* {isSidebarOpen && chat.unreadCount && chat.unreadCount[currentUser.uid] > 0 && (
-                      <span className="ml-auto text-xs bg-primary text-primary-foreground rounded-full px-2 py-0.5">
-                        {chat.unreadCount[currentUser.uid]}
-                      </span>
-                    )} */}
                   </Button>
                 );
               })
             ) : (
-              isSidebarOpen && !searchTerm && (
+              isSidebarOpen && !searchTerm && !sidebarLoading && (
                 <div className="p-4 text-center text-sm text-muted-foreground">
                   No active chats. <br/>Start a new conversation by searching for users.
                 </div>
               )
             )}
-            {isSidebarOpen && searchTerm && filteredConversations.length === 0 && (
-                 <div className="p-4 text-center text-sm text-muted-foreground">
-                    No chats found for &quot;{searchTerm}&quot;.
-                 </div>
-            )}
-
 
             {!isSidebarOpen && displayUser && (
               <div className="flex flex-col items-center mt-4 space-y-2">
@@ -283,9 +445,9 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
         </ScrollArea>
       </aside>
 
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="md:hidden flex items-center justify-between p-4 border-b bg-card">
-            <Button variant="ghost" size="icon" onClick={toggleSidebar} className="md:hidden">
+      <div className="flex-1 flex flex-col overflow-hidden bg-background">
+        <header className="md:hidden flex items-center justify-between p-4 border-b bg-card border-border">
+            <Button variant="ghost" size="icon" onClick={toggleSidebar} className="md:hidden text-foreground">
               <Menu className="h-6 w-6" />
             </Button>
             <h1 className="font-headline text-xl font-bold text-primary">

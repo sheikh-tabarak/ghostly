@@ -7,11 +7,11 @@ import { ChatHeader } from './ChatHeader';
 import { MessageBubble } from './MessageBubble';
 import { ChatInput } from './ChatInput';
 import { MessageSquareText, Loader2 } from 'lucide-react';
-import { Button } from '../ui/button';
+// import { Button } from '../ui/button'; // Not used directly here
 import type { ChatMessage, Chat } from '@/types/chat';
 import type { UserProfile } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
-import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, Timestamp, FieldValue } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 
 interface ChatWindowProps {
@@ -38,7 +38,8 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
           fetchedMessages.push({ 
             id: doc.id, 
             ...data,
-            timestamp: data.timestamp // Already a Firestore Timestamp or null
+            // Ensure timestamp is compatible; Firestore's serverTimestamp will be a Timestamp object once resolved
+            timestamp: data.timestamp // This should be a Firestore Timestamp or null/FieldValue
           } as ChatMessage);
         });
         setMessages(fetchedMessages);
@@ -60,7 +61,6 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
     if (scrollAreaRef.current) {
       const viewport = scrollAreaRef.current.querySelector('div[data-radix-scroll-area-viewport]');
       if (viewport) {
-        // Delay slightly to allow DOM to update with new messages
         setTimeout(() => {
           viewport.scrollTop = viewport.scrollHeight;
         }, 100);
@@ -75,29 +75,37 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
   const handleSendMessage = async (messageText: string) => {
     if (!currentUser || !selectedChat || !messageText.trim()) return;
 
-    const newMessage: Omit<ChatMessage, 'id' | 'timestamp'> & { timestamp: any } = { // Omit id, timestamp handled by Firestore
+    // Type for new message to be added to Firestore
+    const newMessageData: {
+      senderId: string;
+      text: string;
+      timestamp: FieldValue; // Use FieldValue for serverTimestamp
+      senderName?: string;
+      senderAvatar?: string;
+    } = { 
       senderId: currentUser.uid,
       text: messageText,
-      timestamp: serverTimestamp(), // Firestore will set this
+      timestamp: serverTimestamp(),
       senderName: currentUser.name,
-      senderAvatar: currentUser.avatar,
+      senderAvatar: currentUser.avatar || '',
     };
 
     try {
-      // Add new message to subcollection
       const messagesRef = collection(db, "chats", selectedChat.id, "messages");
-      await addDoc(messagesRef, newMessage);
+      await addDoc(messagesRef, newMessageData);
 
-      // Update parent chat document for last message preview
       const chatDocRef = doc(db, "chats", selectedChat.id);
       await updateDoc(chatDocRef, {
         lastMessageText: messageText,
         lastMessageTimestamp: serverTimestamp(),
         lastMessageSenderId: currentUser.uid,
         updatedAt: serverTimestamp(),
-        [`participantInfo.${currentUser.uid}.name`]: currentUser.name, // Ensure info is up-to-date
+        // Ensure participantInfo is up-to-date, especially if names/avatars change
+        [`participantInfo.${currentUser.uid}.name`]: currentUser.name,
         [`participantInfo.${currentUser.uid}.username`]: currentUser.username,
         [`participantInfo.${currentUser.uid}.avatar`]: currentUser.avatar || '',
+        // We might also want to update the other participant's info if we have it readily,
+        // but it's less critical here as it's primarily set at chat creation.
       });
       
       scrollToBottom();
@@ -107,7 +115,6 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
     }
   };
   
-  // Simplified block/unblock logic placeholder for now
   const isChattingUserBlocked = false; 
 
   if (!selectedChat) {
@@ -118,13 +125,12 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
         <p className="text-muted-foreground max-w-sm">
           Select an existing chat from the sidebar, or search for users to start a new conversation.
         </p>
-        {/* <Button variant="link" className="mt-4 text-primary">Find Friends</Button> */}
       </div>
     );
   }
   
   const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser?.uid);
-  const otherParticipantInfo = otherParticipantUid ? selectedChat.participantInfo[otherParticipantUid] : null;
+  const otherParticipantInfo = otherParticipantUid && selectedChat.participantInfo ? selectedChat.participantInfo[otherParticipantUid] : null;
 
 
   return (

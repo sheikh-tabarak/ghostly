@@ -1,13 +1,13 @@
 
-import type { Timestamp } from 'firebase/firestore';
+import type { Timestamp, FieldValue } from 'firebase/firestore'; // Added FieldValue
 
 export interface ChatMessage {
   id: string;
   senderId: string;
   text: string;
-  timestamp: Timestamp | Date | string; // Allow for Firestore Timestamp, JS Date, or ISO string
-  senderName?: string; // Optional: Denormalized for convenience
-  senderAvatar?: string; // Optional: Denormalized for convenience
+  timestamp: Timestamp | Date | string | FieldValue; // Allow for FieldValue for serverTimestamp
+  senderName?: string; 
+  senderAvatar?: string; 
 }
 
 export interface ParticipantInfo {
@@ -17,15 +17,14 @@ export interface ParticipantInfo {
 }
 
 export interface Chat {
-  id: string; // Firestore document ID
-  participants: string[]; // Array of user UIDs
+  id: string; 
+  participants: string[]; 
   participantInfo: {
     [uid: string]: ParticipantInfo;
   };
   lastMessageText?: string;
-  lastMessageTimestamp?: Timestamp;
+  lastMessageTimestamp?: Timestamp | FieldValue | null; // Allow FieldValue and null
   lastMessageSenderId?: string;
-  createdAt: Timestamp;
-  updatedAt: Timestamp;
-  // unreadCount?: { [uid: string]: number }; // For future implementation
+  createdAt: Timestamp | FieldValue; // Allow FieldValue
+  updatedAt: Timestamp | FieldValue; // Allow FieldValue
 }
