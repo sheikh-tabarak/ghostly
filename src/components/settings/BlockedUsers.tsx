@@ -60,7 +60,7 @@ export function BlockedUsersSettings() {
       toast({ title: "User Unblocked", description: `${userToUnblock?.name || 'User'} has been unblocked.` });
     } catch (error) {
       console.error("Error unblocking user:", error);
-      toast({ title: "Error", description: "Could not unblock user. Please try again.", variant = "destructive" });
+      toast({ title: "Error", description: "Could not unblock user. Please try again.", variant: "destructive" });
     }
   };
 
@@ -113,10 +113,10 @@ export function BlockedUsersSettings() {
                         <p className="text-xs text-muted-foreground">@{user.username}</p>
                       </div>
                     </div>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      onClick={() => handleUnblockUser(user.uid)} 
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleUnblockUser(user.uid)}
                       className="text-green-400 border-green-400/50 hover:bg-green-500/20 hover:text-green-300 hover:border-green-400/70"
                     >
                       <UserCheck className="mr-1.5 h-4 w-4" /> Unblock
@@ -131,5 +131,3 @@ export function BlockedUsersSettings() {
     </Card>
   );
 }
-
-    
