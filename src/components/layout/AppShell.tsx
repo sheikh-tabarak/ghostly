@@ -44,8 +44,8 @@ import type { Chat, ParticipantInfo } from '@/types/chat';
 
 interface AppShellProps {
   children: React.ReactNode;
-  selectedChat?: Chat | null; // Made optional
-  onSelectChat?: (chat: Chat) => void; // Made optional
+  selectedChat?: Chat | null;
+  onSelectChat?: (chat: Chat) => void;
 }
 
 export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps) {
@@ -84,12 +84,12 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
       const unsubscribe = onSnapshot(q, (querySnapshot) => {
         const convos: Chat[] = [];
-        querySnapshot.forEach((doc) => {
-          const data = doc.data();
+        querySnapshot.forEach((docSnap) => { // Renamed doc to docSnap to avoid conflict
+          const data = docSnap.data();
           const otherParticipantUid = data.participants.find((uid: string) => uid !== currentUser.uid);
           if (data.participantInfo && otherParticipantUid && data.participantInfo[otherParticipantUid]) {
             convos.push({
-              id: doc.id,
+              id: docSnap.id,
               participants: data.participants,
               participantInfo: data.participantInfo,
               lastMessageText: data.lastMessageText,
@@ -99,7 +99,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               updatedAt: data.updatedAt,
             } as Chat);
           } else {
-            console.warn(`Chat document ${doc.id} missing complete participantInfo for other user.`);
+            console.warn(`Chat document ${docSnap.id} missing complete participantInfo for other user.`);
           }
         });
         setChatConversations(convos);
@@ -124,7 +124,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       return;
     }
 
-    if (!currentUser) {
+    if (!currentUser || !userProfile) { // Added userProfile check
       setIsSearching(false);
       return;
     }
@@ -135,15 +135,16 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
         const usersRef = collection(db, "users");
         const q = query(
           usersRef,
-          where("username", ">=", searchTerm),
-          where("username", "<=", searchTerm + "\uf8ff"),
+          where("username", ">=", searchTerm.toLowerCase()), // Search case-insensitively (assuming username is stored consistently)
+          where("username", "<=", searchTerm.toLowerCase() + "\uf8ff"),
           limit(10)
         );
         const querySnapshot = await getDocs(q);
         const users: UserProfile[] = [];
-        querySnapshot.forEach((doc) => {
-          if (doc.id !== currentUser.uid) { 
-            users.push({ uid: doc.id, ...doc.data() } as UserProfile);
+        querySnapshot.forEach((docSnap) => { // Renamed doc to docSnap
+          // Exclude current user AND users blocked by current user
+          if (docSnap.id !== currentUser.uid && !userProfile.blockedUsers?.includes(docSnap.id)) { 
+            users.push({ uid: docSnap.id, ...docSnap.data() } as UserProfile);
           }
         });
         setSearchResults(users);
@@ -161,7 +162,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     }, 300);
 
     return () => clearTimeout(debounceTimer);
-  }, [searchTerm, currentUser, toast]);
+  }, [searchTerm, currentUser, userProfile, toast]); // Added userProfile to dependency array
 
   useEffect(() => {
     if (selectedChat && currentUser && userProfile && onSelectChat) {
@@ -187,9 +188,12 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
 
   const filteredConversations = chatConversations.filter(convo => {
-    if (!currentUser || !searchTerm.trim()) return true;
+    if (!currentUser || !searchTerm.trim()) return true; 
     const otherParticipant = getOtherParticipant(convo);
     if (!otherParticipant) return false;
+    // Also filter chats if the other participant is blocked by current user
+    if (userProfile?.blockedUsers?.includes(otherParticipant.uid || '')) return false;
+
     return otherParticipant.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
            otherParticipant.username.toLowerCase().includes(searchTerm.toLowerCase());
   });
@@ -200,6 +204,11 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       return;
     }
     if (currentUser.uid === targetUser.uid) {
+      return;
+    }
+    // Check if target user is blocked by current user
+    if (userProfile.blockedUsers?.includes(targetUser.uid)) {
+      toast({ title: "Blocked", description: `You cannot start a chat with ${targetUser.name} as they are blocked.`, variant: "destructive" });
       return;
     }
 
@@ -266,8 +275,6 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       if (onSelectChat) {
         onSelectChat(chatToSelect);
       } else if (router) {
-        // Fallback if onSelectChat is not provided, navigate to chat page if not already there.
-        // This might need more sophisticated state passing if initiating from a non-chat page.
         router.push('/chat'); 
       }
       setSearchTerm('');
@@ -295,7 +302,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     let date: Date | null = null;
     if (timestamp instanceof Timestamp) {
       date = timestamp.toDate();
-    } else if (timestamp instanceof Date) { // Should not happen with Firestore serverTimestamps
+    } else if (timestamp instanceof Date) { 
       date = timestamp;
     }
 
@@ -345,7 +352,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="w-full justify-start h-auto py-2 px-3">
                   <Avatar className="h-10 w-10 mr-3">
-                    <AvatarImage src={displayUser.avatar || `https://placehold.co/40x40.png?text=${displayUser.name.charAt(0)}`} alt={displayUser.name} data-ai-hint="profile avatar" />
+                    <AvatarImage src={displayUser.avatar || `https://placehold.co/40x40.png?text=${displayUser.name.charAt(0)}`} alt={displayUser.name} data-ai-hint="profile avatar"/>
                     <AvatarFallback>{displayUser.name.charAt(0)}</AvatarFallback>
                   </Avatar>
                   <div className="text-left">
@@ -406,7 +413,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                     title={`Chat with ${user.name}`}
                   >
                     <Avatar className={cn("h-8 w-8", isSidebarOpen ? "mr-3" : "md:mx-auto")}>
-                      <AvatarImage src={user.avatar || `https://placehold.co/32x32.png?text=${user.name.charAt(0)}`} alt={user.name} data-ai-hint="user avatar search" />
+                      <AvatarImage src={user.avatar || `https://placehold.co/32x32.png?text=${user.name.charAt(0)}`} alt={user.name} data-ai-hint="user avatar search"/>
                       <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
                     </Avatar>
                     {isSidebarOpen && (
@@ -443,13 +450,13 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                     className={cn(
                         "w-full justify-start mb-1 h-auto py-2 text-card-foreground hover:bg-muted",
                         isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12",
-                        unreadCountForCurrentUser > 0 ? "bg-primary/10 hover:bg-primary/20" : "" // Styling for unread
+                        unreadCountForCurrentUser > 0 ? "bg-primary/10 hover:bg-primary/20" : ""
                     )}
-                    onClick={() => onSelectChat?.(chat)} // Use optional chaining
+                    onClick={() => onSelectChat?.(chat)}
                     title={otherParticipant.name}
                   >
                     <Avatar className={cn("h-8 w-8", isSidebarOpen ? "mr-3" : "md:mx-auto")}>
-                      <AvatarImage src={otherParticipant.avatar || `https://placehold.co/32x32.png?text=${otherParticipant.name.charAt(0)}`} alt={otherParticipant.name} data-ai-hint="friend avatar" />
+                      <AvatarImage src={otherParticipant.avatar || `https://placehold.co/32x32.png?text=${otherParticipant.name.charAt(0)}`} alt={otherParticipant.name} data-ai-hint="friend avatar"/>
                       <AvatarFallback>{otherParticipant.name.charAt(0)}</AvatarFallback>
                     </Avatar>
                     {isSidebarOpen && (
@@ -522,5 +529,3 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     </div>
   );
 }
-
-    

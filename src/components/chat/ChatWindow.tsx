@@ -7,15 +7,14 @@ import { ChatHeader } from './ChatHeader';
 import { MessageBubble } from './MessageBubble';
 import { ChatInput } from './ChatInput';
 import { MessageSquareText, Loader2 } from 'lucide-react';
-// import { Button } from '../ui/button'; // Not used directly here
 import type { ChatMessage, Chat } from '@/types/chat';
-import type { UserProfile } from '@/contexts/AuthContext';
+import type { UserProfile } from '@/contexts/AuthContext'; // UserProfile is the one with blockedUsers
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, Timestamp, FieldValue, increment } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 
 interface ChatWindowProps {
-  currentUser: UserProfile | null;
+  currentUser: UserProfile | null; // This is actually UserProfile from AuthContext
   selectedChat: Chat | null;
 }
 
@@ -38,8 +37,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
           fetchedMessages.push({
             id: doc.id,
             ...data,
-            // Ensure timestamp is compatible; Firestore's serverTimestamp will be a Timestamp object once resolved
-            timestamp: data.timestamp // This should be a Firestore Timestamp or null/FieldValue
+            timestamp: data.timestamp 
           } as ChatMessage);
         });
         setMessages(fetchedMessages);
@@ -75,6 +73,15 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
   const handleSendMessage = async (messageText: string) => {
     if (!currentUser || !selectedChat || !messageText.trim()) return;
 
+    const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser.uid);
+    if (currentUser.blockedUsers?.includes(otherParticipantUid || "")) {
+        toast({ title: "Blocked", description: "You cannot send messages to a user you have blocked.", variant: "destructive"});
+        return;
+    }
+    // Note: Checking if *other* user blocked *current* user here would require fetching other user's profile,
+    // which might be too slow or add too many reads for every message.
+    // This check is often handled by security rules or backend functions in more complex apps.
+
     const newMessageData: {
       senderId: string;
       text: string;
@@ -94,8 +101,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
       await addDoc(messagesRef, newMessageData);
 
       const chatDocRef = doc(db, "chats", selectedChat.id);
-      const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser.uid);
-
+      
       const updateData: { [key: string]: any } = {
         lastMessageText: messageText,
         lastMessageTimestamp: serverTimestamp(),
@@ -107,11 +113,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
       };
 
       if (otherParticipantUid) {
-        // Always use increment(1). Firestore handles initialization if the field doesn't exist or isn't a number.
         updateData[`participantInfo.${otherParticipantUid}.unreadCount`] = increment(1);
-
-        // Update other participant's name/avatar if available, in case it changed
-        // This is less critical for unread count but good for keeping participantInfo fresh
         if (selectedChat.participantInfo[otherParticipantUid]?.name) {
            updateData[`participantInfo.${otherParticipantUid}.name`] = selectedChat.participantInfo[otherParticipantUid].name;
         }
@@ -132,7 +134,10 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
     }
   };
 
-  const isChattingUserBlocked = false;
+  const otherParticipantUid = selectedChat?.participants.find(uid => uid !== currentUser?.uid);
+  const isChattingUserBlockedByCurrentUser = !!currentUser?.blockedUsers?.includes(otherParticipantUid || "");
+  // We don't have easy access to whether the *other* user has blocked the current one without an extra read here.
+  // For now, the input disablement is based on if the current user blocked the other.
 
   if (!selectedChat) {
     return (
@@ -146,15 +151,13 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
     );
   }
 
-  const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser?.uid);
   const otherParticipantInfo = otherParticipantUid && selectedChat.participantInfo ? selectedChat.participantInfo[otherParticipantUid] : null;
-
 
   return (
     <div className="flex-1 flex flex-col bg-background overflow-hidden">
       <ChatHeader
         selectedChat={selectedChat}
-        currentUser={currentUser}
+        currentUserProfile={currentUser} // Pass the UserProfile object
       />
       <ScrollArea className="flex-1 p-4" ref={scrollAreaRef}>
         {loadingMessages ? (
@@ -175,7 +178,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
           </div>
         )}
       </ScrollArea>
-      <ChatInput onSendMessage={handleSendMessage} isBlocked={isChattingUserBlocked} />
+      <ChatInput onSendMessage={handleSendMessage} isBlocked={isChattingUserBlockedByCurrentUser} />
     </div>
   );
 }

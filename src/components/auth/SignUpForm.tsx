@@ -77,6 +77,7 @@ export function SignUpForm() {
         createdAt: serverTimestamp(),
         avatar: '', // Initialize avatar
         statusMessage: '', // Initialize status message
+        blockedUsers: [], // Initialize blockedUsers array
       });
 
       toast({
@@ -89,9 +90,8 @@ export function SignUpForm() {
       console.error("Sign up error:", error);
       let errorMessage = "Failed to create account. Please try again.";
       if (error.code === "auth/email-already-in-use") {
-        // This error implies the username (via dummy email) is taken
-        errorMessage = `The username '${values.username}' is already taken. Please choose a different one.`;
-        form.setError("username", { type: "manual", message: errorMessage });
+        errorMessage = `The username '${values.username}' (or its derived email) is already taken. Please choose a different username.`;
+        form.setError("username", { type: "manual", message: `The username '${values.username}' is already taken.` });
       } else if (error.code === "auth/weak-password") {
         errorMessage = "Password is too weak. Please choose a stronger password.";
         form.setError("password", { type: "manual", message: errorMessage });

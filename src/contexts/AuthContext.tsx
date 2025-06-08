@@ -13,6 +13,7 @@ export interface UserProfile {
   name: string; // Full name
   avatar?: string;
   statusMessage?: string;
+  blockedUsers?: string[]; // Array of UIDs the user has blocked
   // Add other profile fields as needed
 }
 
@@ -48,9 +49,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
         unsubscribeProfile = onSnapshot(userDocRef, (docSnap) => {
           if (docSnap.exists()) {
-            setUserProfile({ uid: user.uid, ...docSnap.data() } as UserProfile);
+            const data = docSnap.data();
+            setUserProfile({ 
+              uid: user.uid, 
+              ...data,
+              blockedUsers: data.blockedUsers || [] // Ensure blockedUsers is an array
+            } as UserProfile);
           } else {
-            console.info("User profile document not found on initial check, will update if it appears."); // Changed from console.error
+            console.info("User profile document not found on initial check, will update if it appears.");
             setUserProfile(null);
           }
           setLoading(false); // Profile fetch attempt complete
