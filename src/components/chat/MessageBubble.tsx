@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 // import { Check, CheckCheck } from 'lucide-react'; // Status icons removed for simplicity
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import type { ChatMessage } from '@/types/chat';
-import type { Timestamp, FieldValue } from 'firebase/firestore';
+import { Timestamp, type FieldValue } from 'firebase/firestore'; // Added Timestamp import
 
 interface MessageBubbleProps {
   message: ChatMessage;
