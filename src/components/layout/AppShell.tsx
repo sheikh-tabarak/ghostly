@@ -36,15 +36,16 @@ import {
   limit,
   getDocs,
   FieldValue,
-  updateDoc
+  updateDoc,
+  increment
 } from 'firebase/firestore';
 import type { Chat, ParticipantInfo } from '@/types/chat';
 
 
 interface AppShellProps {
   children: React.ReactNode;
-  selectedChat: Chat | null;
-  onSelectChat: (chat: Chat) => void;
+  selectedChat?: Chat | null; // Made optional
+  onSelectChat?: (chat: Chat) => void; // Made optional
 }
 
 export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps) {
@@ -132,9 +133,6 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       setIsSearching(true);
       try {
         const usersRef = collection(db, "users");
-        // Firestore string queries are case-sensitive for prefix searches.
-        // For true case-insensitive, you'd typically store a lowercase version of username.
-        // This query matches usernames starting with searchTerm (case-sensitive).
         const q = query(
           usersRef,
           where("username", ">=", searchTerm),
@@ -144,7 +142,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
         const querySnapshot = await getDocs(q);
         const users: UserProfile[] = [];
         querySnapshot.forEach((doc) => {
-          if (doc.id !== currentUser.uid) { // Exclude current user
+          if (doc.id !== currentUser.uid) { 
             users.push({ uid: doc.id, ...doc.data() } as UserProfile);
           }
         });
@@ -165,9 +163,8 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     return () => clearTimeout(debounceTimer);
   }, [searchTerm, currentUser, toast]);
 
-  // Effect to reset unread count when a chat is selected
   useEffect(() => {
-    if (selectedChat && currentUser && userProfile) {
+    if (selectedChat && currentUser && userProfile && onSelectChat) {
       const currentParticipantInfo = selectedChat.participantInfo[currentUser.uid];
       if (currentParticipantInfo && (currentParticipantInfo.unreadCount ?? 0) > 0) {
         const chatDocRef = doc(db, "chats", selectedChat.id);
@@ -175,11 +172,10 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
           [`participantInfo.${currentUser.uid}.unreadCount`]: 0,
         }).catch(error => {
           console.error("Error resetting unread count:", error);
-          // Optionally, show a toast, but it might be too noisy if it fails often
         });
       }
     }
-  }, [selectedChat, currentUser, userProfile]);
+  }, [selectedChat, currentUser, userProfile, onSelectChat]);
 
 
   const handleLogout = async () => {
@@ -213,9 +209,11 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     try {
       const chatSnap = await getDoc(chatDocRef);
 
+      let chatToSelect: Chat;
+
       if (chatSnap.exists()) {
         const existingChatData = chatSnap.data();
-        const existingChat: Chat = {
+        chatToSelect = {
           id: chatSnap.id,
           participants: existingChatData.participants,
           participantInfo: existingChatData.participantInfo,
@@ -225,7 +223,6 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
           createdAt: existingChatData.createdAt,
           updatedAt: existingChatData.updatedAt,
         };
-        onSelectChat(existingChat);
       } else {
         const now = serverTimestamp();
         const newChatData = {
@@ -235,13 +232,13 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               name: userProfile.name,
               username: userProfile.username,
               avatar: userProfile.avatar || '',
-              unreadCount: 0, // Initialize unread count
+              unreadCount: 0,
             },
             [targetUser.uid]: {
               name: targetUser.name,
               username: targetUser.username,
               avatar: targetUser.avatar || '',
-              unreadCount: 0, // Initialize unread count
+              unreadCount: 0,
             },
           },
           lastMessageText: '',
@@ -253,18 +250,25 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
 
         await setDoc(chatDocRef, newChatData);
 
-        const chatToSelect: Chat = {
+        chatToSelect = {
           id: chatId,
           participants: newChatData.participants,
           participantInfo: newChatData.participantInfo,
           lastMessageText: newChatData.lastMessageText,
-          lastMessageTimestamp: Timestamp.now(),
+          lastMessageTimestamp: Timestamp.now(), 
           lastMessageSenderId: newChatData.lastMessageSenderId,
-          createdAt: Timestamp.now(),
-          updatedAt: Timestamp.now(),
+          createdAt: Timestamp.now(), 
+          updatedAt: Timestamp.now(), 
         };
-        onSelectChat(chatToSelect);
         toast({ title: "Chat Started", description: `You can now message ${targetUser.name}.` });
+      }
+      
+      if (onSelectChat) {
+        onSelectChat(chatToSelect);
+      } else if (router) {
+        // Fallback if onSelectChat is not provided, navigate to chat page if not already there.
+        // This might need more sophisticated state passing if initiating from a non-chat page.
+        router.push('/chat'); 
       }
       setSearchTerm('');
       setSearchResults([]);
@@ -291,7 +295,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     let date: Date | null = null;
     if (timestamp instanceof Timestamp) {
       date = timestamp.toDate();
-    } else if (timestamp instanceof Date) {
+    } else if (timestamp instanceof Date) { // Should not happen with Firestore serverTimestamps
       date = timestamp;
     }
 
@@ -439,9 +443,9 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                     className={cn(
                         "w-full justify-start mb-1 h-auto py-2 text-card-foreground hover:bg-muted",
                         isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12",
-                        unreadCountForCurrentUser > 0 ? "bg-muted/60 hover:bg-muted/90" : ""
+                        unreadCountForCurrentUser > 0 ? "bg-primary/10 hover:bg-primary/20" : "" // Styling for unread
                     )}
-                    onClick={() => onSelectChat(chat)}
+                    onClick={() => onSelectChat?.(chat)} // Use optional chaining
                     title={otherParticipant.name}
                   >
                     <Avatar className={cn("h-8 w-8", isSidebarOpen ? "mr-3" : "md:mx-auto")}>
@@ -450,7 +454,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                     </Avatar>
                     {isSidebarOpen && (
                       <div className="text-left flex-1 overflow-hidden">
-                        <p className={cn("text-sm truncate", unreadCountForCurrentUser > 0 ? "font-bold" : "font-medium")}>
+                        <p className={cn("text-sm truncate", unreadCountForCurrentUser > 0 ? "font-bold text-primary" : "font-medium")}>
                             {otherParticipant.name}
                         </p>
                         <div className="flex justify-between items-center">
@@ -474,8 +478,8 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               })
             ) : (
               isSidebarOpen && !searchTerm && !sidebarLoading && (
-                <div className="p-4 text-center text-sm text-muted-foreground">
-                  No active chats yet. <br/>Search for users to start a new conversation!
+                 <div className="p-4 text-center text-sm text-muted-foreground">
+                  No active chats yet. <br/>Search for users to start a new conversation or say hi!
                 </div>
               )
             )}
@@ -502,7 +506,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               <Menu className="h-6 w-6" />
             </Button>
             <h1 className="font-headline text-xl font-bold text-primary">
-              {selectedChat && currentUser && displayUser ? (getOtherParticipant(selectedChat)?.name || "Chat") : (displayUser ? "WhisperNet" : "")}
+              {selectedChat && currentUser && displayUser && onSelectChat ? (getOtherParticipant(selectedChat)?.name || "Chat") : (displayUser ? "WhisperNet" : "")}
             </h1>
             {displayUser ? (
               <Avatar className="h-8 w-8">
@@ -518,3 +522,5 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     </div>
   );
 }
+
+    
