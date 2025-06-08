@@ -11,7 +11,7 @@ import { MessageSquareText, Loader2 } from 'lucide-react';
 import type { ChatMessage, Chat } from '@/types/chat';
 import type { UserProfile } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
-import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, Timestamp, FieldValue } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, Timestamp, FieldValue, increment } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 
 interface ChatWindowProps {
@@ -35,8 +35,8 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
         const fetchedMessages: ChatMessage[] = [];
         querySnapshot.forEach((doc) => {
           const data = doc.data();
-          fetchedMessages.push({ 
-            id: doc.id, 
+          fetchedMessages.push({
+            id: doc.id,
             ...data,
             // Ensure timestamp is compatible; Firestore's serverTimestamp will be a Timestamp object once resolved
             timestamp: data.timestamp // This should be a Firestore Timestamp or null/FieldValue
@@ -56,7 +56,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
       setMessages([]);
     }
   }, [selectedChat, currentUser, toast]);
-  
+
   const scrollToBottom = () => {
     if (scrollAreaRef.current) {
       const viewport = scrollAreaRef.current.querySelector('div[data-radix-scroll-area-viewport]');
@@ -75,14 +75,13 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
   const handleSendMessage = async (messageText: string) => {
     if (!currentUser || !selectedChat || !messageText.trim()) return;
 
-    // Type for new message to be added to Firestore
     const newMessageData: {
       senderId: string;
       text: string;
-      timestamp: FieldValue; // Use FieldValue for serverTimestamp
+      timestamp: FieldValue;
       senderName?: string;
       senderAvatar?: string;
-    } = { 
+    } = {
       senderId: currentUser.uid,
       text: messageText,
       timestamp: serverTimestamp(),
@@ -95,27 +94,52 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
       await addDoc(messagesRef, newMessageData);
 
       const chatDocRef = doc(db, "chats", selectedChat.id);
-      await updateDoc(chatDocRef, {
+      const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser.uid);
+
+      const updateData: { [key: string]: any } = {
         lastMessageText: messageText,
         lastMessageTimestamp: serverTimestamp(),
         lastMessageSenderId: currentUser.uid,
         updatedAt: serverTimestamp(),
-        // Ensure participantInfo is up-to-date, especially if names/avatars change
         [`participantInfo.${currentUser.uid}.name`]: currentUser.name,
         [`participantInfo.${currentUser.uid}.username`]: currentUser.username,
         [`participantInfo.${currentUser.uid}.avatar`]: currentUser.avatar || '',
-        // We might also want to update the other participant's info if we have it readily,
-        // but it's less critical here as it's primarily set at chat creation.
-      });
-      
+      };
+
+      if (otherParticipantUid) {
+        // Ensure participantInfo for the other user exists or is initialized before incrementing
+        // This defensively creates the unreadCount field if it's missing.
+        const currentOtherParticipantInfo = selectedChat.participantInfo[otherParticipantUid];
+        if (currentOtherParticipantInfo && typeof currentOtherParticipantInfo.unreadCount === 'undefined') {
+           updateData[`participantInfo.${otherParticipantUid}.unreadCount`] = 1;
+        } else {
+           updateData[`participantInfo.${otherParticipantUid}.unreadCount`] = increment(1);
+        }
+
+        // Update other participant's name/avatar if available, in case it changed
+        // This might be better handled by a separate profile update mechanism though
+        if (selectedChat.participantInfo[otherParticipantUid]?.name) {
+           updateData[`participantInfo.${otherParticipantUid}.name`] = selectedChat.participantInfo[otherParticipantUid].name;
+        }
+         if (selectedChat.participantInfo[otherParticipantUid]?.username) {
+           updateData[`participantInfo.${otherParticipantUid}.username`] = selectedChat.participantInfo[otherParticipantUid].username;
+        }
+        if (selectedChat.participantInfo[otherParticipantUid]?.avatar) {
+           updateData[`participantInfo.${otherParticipantUid}.avatar`] = selectedChat.participantInfo[otherParticipantUid].avatar || '';
+        }
+
+      }
+
+      await updateDoc(chatDocRef, updateData);
+
       scrollToBottom();
     } catch (error) {
       console.error("Error sending message: ", error);
       toast({ title: "Error", description: "Could not send message.", variant: "destructive" });
     }
   };
-  
-  const isChattingUserBlocked = false; 
+
+  const isChattingUserBlocked = false;
 
   if (!selectedChat) {
     return (
@@ -128,14 +152,14 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
       </div>
     );
   }
-  
+
   const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser?.uid);
   const otherParticipantInfo = otherParticipantUid && selectedChat.participantInfo ? selectedChat.participantInfo[otherParticipantUid] : null;
 
 
   return (
     <div className="flex-1 flex flex-col bg-background overflow-hidden">
-      <ChatHeader 
+      <ChatHeader
         selectedChat={selectedChat}
         currentUser={currentUser}
       />

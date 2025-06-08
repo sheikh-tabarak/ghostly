@@ -6,19 +6,20 @@ export interface ChatMessage {
   senderId: string;
   text: string;
   timestamp: Timestamp | Date | string | FieldValue; // Allow for FieldValue for serverTimestamp
-  senderName?: string; 
-  senderAvatar?: string; 
+  senderName?: string;
+  senderAvatar?: string;
 }
 
 export interface ParticipantInfo {
   name: string;
   username: string;
   avatar?: string;
+  unreadCount?: number; // Added for unread message count
 }
 
 export interface Chat {
-  id: string; 
-  participants: string[]; 
+  id: string;
+  participants: string[];
   participantInfo: {
     [uid: string]: ParticipantInfo;
   };
@@ -28,3 +29,4 @@ export interface Chat {
   createdAt: Timestamp | FieldValue; // Allow FieldValue
   updatedAt: Timestamp | FieldValue; // Allow FieldValue
 }
+
