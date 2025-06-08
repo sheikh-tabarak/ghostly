@@ -1,7 +1,8 @@
+
 import type {Config} from 'tailwindcss';
 
 export default {
-  darkMode: ['class'],
+  darkMode: ['class'], // Keep class strategy for next-themes
   content: [
     './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -95,15 +96,27 @@ export default {
         'slideInUp': {
           '0%': { opacity: '0', transform: 'translateY(20px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
-        }
+        },
+        'pulse': { // Keeping pulse for potential subtle animations
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '.5' },
+        },
+        // Add new keyframes for futuristic effects if needed
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
         'accordion-up': 'accordion-up 0.2s ease-out',
         'fade-in': 'fadeIn 0.5s ease-in-out',
         'slide-in-up': 'slideInUp 0.5s ease-out forwards',
+        'pulse': 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite', // Ensure pulse is defined
       },
+      boxShadow: { // For neon glows, if not done via keyframes
+        'primary-glow-sm': '0 0 5px hsl(var(--primary)/0.7), 0 0 10px hsl(var(--primary)/0.5)',
+        'accent-glow-sm': '0 0 5px hsl(var(--accent)/0.7), 0 0 10px hsl(var(--accent)/0.5)',
+      }
     },
   },
   plugins: [require('tailwindcss-animate')],
 } satisfies Config;
+
+    

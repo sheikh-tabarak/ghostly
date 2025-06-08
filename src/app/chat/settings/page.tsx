@@ -5,7 +5,7 @@ import React, { useEffect } from 'react';
 import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { BlockedUsersSettings } from '@/components/settings/BlockedUsers';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { UserCircle, ListChecks, Loader2, AlertTriangle } from "lucide-react";
+import { UserCircle, ListChecks, Loader2, AlertTriangle, ShieldOff } from "lucide-react";
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -69,20 +69,20 @@ export default function SettingsPage() {
   }
 
   return (
-      <div className="flex-1 flex flex-col bg-muted/30 min-h-0">
-        <header className="bg-card p-6 border-b shadow-sm">
-          <h1 className="font-headline text-3xl font-semibold text-foreground">Settings</h1>
-          <p className="text-muted-foreground">Manage your WhisperNet account and preferences.</p>
+      <div className="flex-1 flex flex-col bg-background min-h-0"> {/* Changed bg-muted/30 to bg-background */}
+        <header className="p-6 border-b border-border/50 bg-card/80 backdrop-blur-lg shadow-md">
+          <h1 className="font-headline text-3xl font-semibold text-gradient-primary-accent">Settings</h1>
+          <p className="text-muted-foreground">Manage your Ghostly account and preferences.</p>
         </header>
         
         <main className="flex-1 p-6 overflow-y-auto">
           <Tabs defaultValue="profile" className="w-full">
-            <TabsList className="grid w-full grid-cols-2 md:w-auto md:inline-flex mb-6">
-              <TabsTrigger value="profile" className="font-medium">
+            <TabsList className="grid w-full grid-cols-2 md:w-auto md:inline-flex mb-6 bg-muted/50 backdrop-blur-sm">
+              <TabsTrigger value="profile" className="font-medium data-[state=active]:bg-primary/80 data-[state=active]:text-primary-foreground">
                 <UserCircle className="mr-2 h-4 w-4" /> Profile
               </TabsTrigger>
-              <TabsTrigger value="blocked-users" className="font-medium">
-                <ListChecks className="mr-2 h-4 w-4" /> Blocked Users
+              <TabsTrigger value="blocked-users" className="font-medium data-[state=active]:bg-primary/80 data-[state=active]:text-primary-foreground">
+                <ShieldOff className="mr-2 h-4 w-4" /> Blocked Users
               </TabsTrigger>
             </TabsList>
             <TabsContent value="profile" className="animate-fadeIn">
@@ -96,3 +96,5 @@ export default function SettingsPage() {
       </div>
   );
 }
+
+    

@@ -23,7 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { UserPlus } from "lucide-react";
+import { UserPlus, Zap } from "lucide-react";
 
 const formSchema = z.object({
   fullName: z.string().min(2, {
@@ -42,7 +42,7 @@ const formSchema = z.object({
   confirmPassword: z.string()
 }).refine(data => data.password === data.confirmPassword, {
   message: "Passwords don't match",
-  path: ["confirmPassword"], // Apply error to confirmPassword field
+  path: ["confirmPassword"], 
 });
 
 export function SignUpForm() {
@@ -62,36 +62,35 @@ export function SignUpForm() {
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true);
-    const dummyEmail = `${values.username.toLowerCase()}@whispernet.app`; // Create a dummy email
+    const dummyEmail = `${values.username.toLowerCase()}@ghostly.app`; // Updated domain
 
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, dummyEmail, values.password);
       const user = userCredential.user;
 
-      // Store additional user info in Firestore
       await setDoc(doc(db, "users", user.uid), {
         uid: user.uid,
         username: values.username,
-        name: values.fullName, // Store as 'name' to match UserProfile interface
-        email: dummyEmail, // Store dummy email for reference if needed
+        name: values.fullName, 
+        email: dummyEmail, 
         createdAt: serverTimestamp(),
-        avatar: '', // Initialize avatar
-        statusMessage: '', // Initialize status message
-        blockedUsers: [], // Initialize blockedUsers array
+        avatar: '', 
+        statusMessage: '', 
+        blockedUsers: [], 
       });
 
       toast({
         title: "Account Created!",
-        description: "Welcome to WhisperNet! Redirecting you to chat...",
+        description: "Welcome to Ghostly! Redirecting you to chat...",
       });
-      router.push("/chat"); // Redirect to chat page directly
+      router.push("/chat"); 
 
     } catch (error: any) {
       console.error("Sign up error:", error);
       let errorMessage = "Failed to create account. Please try again.";
       if (error.code === "auth/email-already-in-use") {
-        errorMessage = `The username '${values.username}' (or its derived email) is already taken. Please choose a different username.`;
-        form.setError("username", { type: "manual", message: `The username '${values.username}' is already taken.` });
+        errorMessage = `The username '${values.username}' is already taken. Please choose a different one.`;
+        form.setError("username", { type: "manual", message: `Username '${values.username}' is already taken.` });
       } else if (error.code === "auth/weak-password") {
         errorMessage = "Password is too weak. Please choose a stronger password.";
         form.setError("password", { type: "manual", message: errorMessage });
@@ -107,11 +106,11 @@ export function SignUpForm() {
   }
 
   return (
-    <Card className="w-full max-w-md shadow-xl">
+    <Card className="w-full max-w-md glassmorphic shadow-2xl">
       <CardHeader className="space-y-1 text-center">
         <UserPlus className="mx-auto h-10 w-10 text-primary" />
-        <CardTitle className="font-headline text-3xl">Create Your Account</CardTitle>
-        <CardDescription>Join WhisperNet and start chatting anonymously.</CardDescription>
+        <CardTitle className="font-headline text-3xl text-gradient-primary-accent">Create Your Alias</CardTitle>
+        <CardDescription className="text-muted-foreground">Join Ghostly and start your anonymous conversations.</CardDescription>
       </CardHeader>
       <CardContent>
         <Form {...form}>
@@ -121,9 +120,9 @@ export function SignUpForm() {
               name="fullName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Full Name</FormLabel>
+                  <FormLabel className="text-foreground/80">Display Name</FormLabel>
                   <FormControl>
-                    <Input placeholder="E.g., Alex Doe" {...field} disabled={isLoading} />
+                    <Input placeholder="E.g., Alex Cipher" {...field} disabled={isLoading} className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -134,9 +133,9 @@ export function SignUpForm() {
               name="username"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Unique Username</FormLabel>
+                  <FormLabel className="text-foreground/80">Unique Username</FormLabel>
                   <FormControl>
-                    <Input placeholder="E.g., secret_user_123" {...field} disabled={isLoading} />
+                    <Input placeholder="E.g., shadow_walker_77" {...field} disabled={isLoading} className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60"/>
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -147,9 +146,9 @@ export function SignUpForm() {
               name="password"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Password</FormLabel>
+                  <FormLabel className="text-foreground/80">Password</FormLabel>
                   <FormControl>
-                    <Input type="password" placeholder="••••••••" {...field} disabled={isLoading} />
+                    <Input type="password" placeholder="••••••••" {...field} disabled={isLoading} className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60"/>
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -160,24 +159,24 @@ export function SignUpForm() {
               name="confirmPassword"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Confirm Password</FormLabel>
+                  <FormLabel className="text-foreground/80">Confirm Password</FormLabel>
                   <FormControl>
-                    <Input type="password" placeholder="••••••••" {...field} disabled={isLoading} />
+                    <Input type="password" placeholder="••••••••" {...field} disabled={isLoading} className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60"/>
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <Button type="submit" className="w-full font-semibold" disabled={isLoading}>
-              {isLoading ? "Creating Account..." : "Create Account"}
+            <Button type="submit" className="w-full font-semibold bg-gradient-to-r from-primary to-accent hover:opacity-90 transition-opacity text-primary-foreground shadow-lg hover:shadow-primary/40" disabled={isLoading}>
+              {isLoading ? "Creating Account..." : <><Zap className="mr-2 h-5 w-5"/>Create Account</>}
             </Button>
           </form>
         </Form>
       </CardContent>
       <CardFooter className="flex flex-col items-center space-y-2">
         <p className="text-sm text-muted-foreground">
-          Already have an account?{" "}
-          <Link href="/login" className="font-medium text-primary hover:underline">
+          Already have an alias?{" "}
+          <Link href="/login" className="font-medium text-primary hover:text-accent transition-colors">
             Log In
           </Link>
         </p>
@@ -185,3 +184,5 @@ export function SignUpForm() {
     </Card>
   );
 }
+
+    

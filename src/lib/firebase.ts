@@ -19,29 +19,22 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
-// const firebaseConfig = {
-//   apiKey: "YOUR_API_KEY_HERE", // REPLACE THIS
-//   authDomain: "YOUR_AUTH_DOMAIN_HERE", // REPLACE THIS
-//   projectId: "YOUR_PROJECT_ID_HERE", // REPLACE THIS
-//   storageBucket: "YOUR_STORAGE_BUCKET_HERE", // REPLACE THIS
-//   messagingSenderId: "YOUR_MESSAGING_SENDER_ID_HERE", // REPLACE THIS
-//   appId: "YOUR_APP_ID_HERE", // REPLACE THIS
-// };
+// Using the existing "whispernet-1c947" project config for "Ghostly"
 const firebaseConfig = {
   apiKey: "AIzaSyBlB4C4fY439X9nhl3tHYqnp8Ojpsr52ME",
-  authDomain: "whispernet-1c947.firebaseapp.com",
-  projectId: "whispernet-1c947",
-  storageBucket: "whispernet-1c947.firebasestorage.app",
+  authDomain: "whispernet-1c947.firebaseapp.com", // Domain remains same even if app name changes
+  projectId: "whispernet-1c947", // Project ID remains same
+  storageBucket: "whispernet-1c947.appspot.com", // Corrected storage bucket
   messagingSenderId: "964416051193",
   appId: "1:964416051193:web:ab0928eaefd31540844f28",
   measurementId: "G-KSMJQS1CLB"
 };
 
-// Initialize Firebase
-// We check if apps have already been initialized to prevent re-initialization errors,
-// especially common in Next.js with HMR (Hot Module Replacement).
+
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 const auth = getAuth(app);
 const db = getFirestore(app);
 
 export { app, auth, db };
+
+    

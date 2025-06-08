@@ -21,7 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { LogIn } from "lucide-react";
+import { LogIn, Zap } from "lucide-react";
 import React from "react";
 
 const formSchema = z.object({
@@ -48,7 +48,7 @@ export function LoginForm() {
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true);
-    const dummyEmail = `${values.username.toLowerCase()}@whispernet.app`;
+    const dummyEmail = `${values.username.toLowerCase()}@ghostly.app`; // Updated domain
 
     try {
       await signInWithEmailAndPassword(auth, dummyEmail, values.password);
@@ -56,12 +56,11 @@ export function LoginForm() {
         title: "Login Successful",
         description: `Welcome back, ${values.username}!`,
       });
-      router.push("/chat"); // Redirect to chat page after successful login
+      router.push("/chat"); 
     } catch (error: any) {
       console.error("Login error:", error);
       let errorMessage = "Invalid username or password. Please try again.";
       if (error.code === "auth/user-not-found" || error.code === "auth/wrong-password" || error.code === "auth/invalid-credential") {
-        // General message for security
          errorMessage = "Invalid username or password.";
       }
       toast({
@@ -75,11 +74,11 @@ export function LoginForm() {
   }
 
   return (
-    <Card className="w-full max-w-md shadow-xl">
+    <Card className="w-full max-w-md glassmorphic shadow-2xl">
       <CardHeader className="space-y-1 text-center">
         <LogIn className="mx-auto h-10 w-10 text-primary" />
-        <CardTitle className="font-headline text-3xl">Welcome Back!</CardTitle>
-        <CardDescription>Log in to continue to WhisperNet.</CardDescription>
+        <CardTitle className="font-headline text-3xl text-gradient-primary-accent">Welcome Back</CardTitle>
+        <CardDescription className="text-muted-foreground">Log in to continue your anonymous journey on Ghostly.</CardDescription>
       </CardHeader>
       <CardContent>
         <Form {...form}>
@@ -89,9 +88,9 @@ export function LoginForm() {
               name="username"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Username</FormLabel>
+                  <FormLabel className="text-foreground/80">Username</FormLabel>
                   <FormControl>
-                    <Input placeholder="Your unique username" {...field} disabled={isLoading} />
+                    <Input placeholder="Your unique username" {...field} disabled={isLoading} className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -102,16 +101,16 @@ export function LoginForm() {
               name="password"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Password</FormLabel>
+                  <FormLabel className="text-foreground/80">Password</FormLabel>
                   <FormControl>
-                    <Input type="password" placeholder="••••••••" {...field} disabled={isLoading} />
+                    <Input type="password" placeholder="••••••••" {...field} disabled={isLoading} className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <Button type="submit" className="w-full font-semibold" disabled={isLoading}>
-              {isLoading ? "Logging In..." : "Log In"}
+            <Button type="submit" className="w-full font-semibold bg-gradient-to-r from-primary to-accent hover:opacity-90 transition-opacity text-primary-foreground shadow-lg hover:shadow-primary/40" disabled={isLoading}>
+              {isLoading ? "Logging In..." : <><LogIn className="mr-2 h-5 w-5"/>Log In</>}
             </Button>
           </form>
         </Form>
@@ -119,7 +118,7 @@ export function LoginForm() {
       <CardFooter className="flex flex-col items-center space-y-2">
         <p className="text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
-          <Link href="/signup" className="font-medium text-primary hover:underline">
+          <Link href="/signup" className="font-medium text-primary hover:text-accent transition-colors">
             Sign Up
           </Link>
         </p>
@@ -127,3 +126,5 @@ export function LoginForm() {
     </Card>
   );
 }
+
+    

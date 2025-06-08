@@ -8,7 +8,6 @@ import { useRouter } from 'next/navigation';
 import { Loader2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-// This is the page for the base /chat route
 export default function BaseChatPage() {
   const { currentUser, userProfile, loading: authLoading, logout } = useAuth();
   const router = useRouter();
@@ -19,12 +18,11 @@ export default function BaseChatPage() {
     }
   }, [currentUser, authLoading, router]);
 
-  // Loading states and profile checks, similar to the dynamic chat page
   if (authLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background">
         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
-        <p className="text-lg text-primary">Loading WhisperNet...</p>
+        <p className="text-lg text-primary">Loading Ghostly...</p>
       </div>
     );
   }
@@ -41,6 +39,7 @@ export default function BaseChatPage() {
           onClick={async () => { await logout(); }}
           variant="destructive"
           size="lg"
+          className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
         >
           Log Out
         </Button>
@@ -48,7 +47,7 @@ export default function BaseChatPage() {
     );
   }
 
-  if (!userProfile && currentUser) { // Still waiting for profile after auth is resolved for a logged-in user
+  if (!userProfile && currentUser) { 
      return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background">
         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
@@ -57,9 +56,9 @@ export default function BaseChatPage() {
     );
   }
   
-  // For the base /chat route, there is no selected chat by default.
-  // ChatWindow will show its default "Welcome to WhisperNet" message.
   return (
     <ChatWindow currentUser={userProfile} selectedChat={null} />
   );
 }
+
+    

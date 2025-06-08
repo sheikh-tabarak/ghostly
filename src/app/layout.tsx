@@ -7,10 +7,10 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider } from "next-themes";
 
 export const metadata: Metadata = {
-  title: 'WhisperNet - Anonymous Conversations',
+  title: 'Ghostly - Anonymous Conversations',
   description: 'Privacy-first chat platform for simple and anonymous communication.',
   icons: {
-    icon: '/favicon.ico',
+    icon: '/favicon.ico', // You might want to create a new favicon for Ghostly
   },
 };
 
@@ -32,8 +32,8 @@ export default function RootLayout({
       )}>
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
-          enableSystem
+          defaultTheme="dark" // Force dark theme as per new design
+          enableSystem={false} // Disable system theme preference if forcing dark
           disableTransitionOnChange
         >
           <AuthProvider>
@@ -45,3 +45,5 @@ export default function RootLayout({
     </html>
   );
 }
+
+    

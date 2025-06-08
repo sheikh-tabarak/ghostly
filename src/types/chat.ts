@@ -1,20 +1,21 @@
 
-import type { Timestamp, FieldValue } from 'firebase/firestore'; // Added FieldValue
+import type { Timestamp, FieldValue } from 'firebase/firestore'; 
 
 export interface ChatMessage {
   id: string;
   senderId: string;
   text: string;
-  timestamp: Timestamp | Date | string | FieldValue; // Allow for FieldValue for serverTimestamp
+  timestamp: Timestamp | Date | string | FieldValue; 
   senderName?: string;
   senderAvatar?: string;
+  status?: 'sent' | 'read'; // Added for read receipts
 }
 
 export interface ParticipantInfo {
   name: string;
   username: string;
   avatar?: string;
-  unreadCount?: number; // Added for unread message count
+  unreadCount?: number; 
 }
 
 export interface Chat {
@@ -23,10 +24,14 @@ export interface Chat {
   participantInfo: {
     [uid: string]: ParticipantInfo;
   };
+  typingStatus?: { // Added for typing indicators
+    [uid: string]: boolean;
+  };
   lastMessageText?: string;
-  lastMessageTimestamp?: Timestamp | FieldValue | null; // Allow FieldValue and null
+  lastMessageTimestamp?: Timestamp | FieldValue | null; 
   lastMessageSenderId?: string;
-  createdAt: Timestamp | FieldValue; // Allow FieldValue
-  updatedAt: Timestamp | FieldValue; // Allow FieldValue
+  createdAt: Timestamp | FieldValue; 
+  updatedAt: Timestamp | FieldValue; 
 }
 
+    

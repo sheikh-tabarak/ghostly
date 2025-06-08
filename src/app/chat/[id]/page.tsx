@@ -7,7 +7,7 @@ import { useRouter, useParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { Loader2, AlertTriangle, MessageSquareOff } from 'lucide-react';
 import type { Chat } from '@/types/chat';
-import { doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore'; // Removed getDoc as onSnapshot is used
 import { db } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
 
@@ -32,8 +32,6 @@ export default function ChatIdPage() {
       setChatError(null);
       const chatDocRef = doc(db, "chats", chatId);
       
-      // Use onSnapshot to listen for real-time updates to the selected chat details
-      // e.g. if participantInfo gets updated elsewhere
       const unsubscribe = onSnapshot(chatDocRef, (docSnap) => {
         if (docSnap.exists()) {
           const chatData = docSnap.data();
@@ -56,27 +54,24 @@ export default function ChatIdPage() {
         setChatLoading(false);
       });
 
-      return () => unsubscribe(); // Cleanup listener on unmount or if chatId/currentUser changes
+      return () => unsubscribe(); 
 
     } else if (!chatId) {
-        // This case should ideally be handled by redirecting from /chat to a specific chat or showing a base page
-        // For now, if no chatId, treat as no selected chat
         setSelectedChat(null);
         setChatLoading(false);
     }
   }, [currentUser, userProfile, chatId]);
 
 
-  if (authLoading || (currentUser && !userProfile && !chatId)) { // Show main loader if auth is loading or profile is pending AND no specific chat is targeted yet
+  if (authLoading || (currentUser && !userProfile && !chatId)) { 
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background">
         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
-        <p className="text-lg text-primary">Loading WhisperNet...</p>
+        <p className="text-lg text-primary">Loading Ghostly...</p>
       </div>
     );
   }
   
-  // If auth is resolved, user exists, but profile is missing
   if (currentUser && !userProfile) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background p-6 text-center">
@@ -89,6 +84,7 @@ export default function ChatIdPage() {
           onClick={async () => { await logout(); }}
           variant="destructive"
           size="lg"
+          className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
         >
           Log Out
         </Button>
@@ -96,10 +92,9 @@ export default function ChatIdPage() {
     );
   }
 
-  // If trying to load a specific chat (chatId exists)
   if (chatId && chatLoading) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-muted/30">
+      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-background">
         <Loader2 className="h-10 w-10 animate-spin text-primary mb-4" />
         <p className="text-md text-primary">Loading chat...</p>
       </div>
@@ -108,22 +103,18 @@ export default function ChatIdPage() {
 
   if (chatId && chatError) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-muted/30">
+      <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-background">
         <MessageSquareOff className="w-20 h-20 text-destructive mb-6" />
         <h2 className="text-xl font-headline font-semibold text-destructive mb-2">Chat Error</h2>
         <p className="text-muted-foreground max-w-sm mb-6">{chatError}</p>
-        <Button onClick={() => router.push('/chat')} variant="outline">Go to Chats</Button>
+        <Button onClick={() => router.push('/chat')} variant="outline" className="border-primary/50 text-primary hover:bg-primary/10">Go to Chats</Button>
       </div>
     );
   }
   
-  // This case covers when userProfile is loaded, but no specific chatId is in URL (e.g. landed on /chat directly)
-  // The ChatLayout and base /chat/page.tsx will handle this by showing ChatWindow with null selectedChat
-  // However, this specific [id]/page.tsx should always have a chatId if it's rendered.
-  // If selectedChat is null here (after loading and no error, with a chatId), it implies something went wrong or chat is invalid.
-  // The chatError block above should catch most invalid chatId scenarios.
-
   return (
     <ChatWindow currentUser={userProfile} selectedChat={selectedChat} />
   );
 }
+
+    

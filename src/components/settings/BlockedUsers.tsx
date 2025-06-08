@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { UserCheck, Users, Loader2, ShieldAlert } from "lucide-react";
+import { UserCheck, Users, Loader2, ShieldAlert, ShieldOff } from "lucide-react";
 import { useToast } from '@/hooks/use-toast';
 import { useAuth, type UserProfile } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
@@ -57,20 +57,19 @@ export function BlockedUsersSettings() {
       await updateDoc(userDocRef, {
         blockedUsers: arrayRemove(userIdToUnblock)
       });
-      // The AuthContext onSnapshot will update userProfile, which will trigger re-render
       toast({ title: "User Unblocked", description: `${userToUnblock?.name || 'User'} has been unblocked.` });
     } catch (error) {
       console.error("Error unblocking user:", error);
-      toast({ title: "Error", description: "Could not unblock user. Please try again.", variant: "destructive" });
+      toast({ title: "Error", description: "Could not unblock user. Please try again.", variant = "destructive" });
     }
   };
 
   if (loadingBlocked) {
     return (
-      <Card>
+      <Card className="glassmorphic">
         <CardHeader>
-          <CardTitle className="font-headline text-2xl">Blocked Users</CardTitle>
-          <CardDescription>Manage users you have blocked.</CardDescription>
+          <CardTitle className="font-headline text-2xl text-gradient-primary-accent">Blocked Users</CardTitle>
+          <CardDescription className="text-muted-foreground">Manage users you have blocked.</CardDescription>
         </CardHeader>
         <CardContent className="flex justify-center items-center py-10">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -80,15 +79,15 @@ export function BlockedUsersSettings() {
   }
 
   return (
-    <Card>
+    <Card className="glassmorphic shadow-xl">
       <CardHeader>
-        <CardTitle className="font-headline text-2xl">Blocked Users</CardTitle>
-        <CardDescription>Manage users you have blocked. They cannot find or message you.</CardDescription>
+        <CardTitle className="font-headline text-2xl text-gradient-primary-accent">Blocked Users</CardTitle>
+        <CardDescription className="text-muted-foreground">Manage users you have blocked. They cannot find or message you.</CardDescription>
       </CardHeader>
       <CardContent>
         {!userProfile || !userProfile.blockedUsers || userProfile.blockedUsers.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center text-muted-foreground">
-            <Users className="w-16 h-16 mb-4" />
+            <ShieldOff className="w-16 h-16 mb-4 text-primary/70" />
             <p className="text-lg font-medium">No Blocked Users</p>
             <p className="text-sm">Your block list is currently empty.</p>
           </div>
@@ -103,18 +102,23 @@ export function BlockedUsersSettings() {
             ) : (
               <ul className="space-y-3">
                 {blockedUsersDetails.map(user => (
-                  <li key={user.uid} className="flex items-center justify-between p-3 bg-muted/50 rounded-md shadow-sm">
+                  <li key={user.uid} className="flex items-center justify-between p-3 bg-muted/30 backdrop-blur-sm rounded-md shadow-sm border border-border/30">
                     <div className="flex items-center">
-                      <Avatar className="h-10 w-10 mr-3">
+                      <Avatar className="h-10 w-10 mr-3 border border-border/30">
                          <AvatarImage src={user.avatar || `https://placehold.co/40x40.png?text=${user.name.charAt(0)}`} alt={user.name} data-ai-hint="user avatar small" />
                         <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
                       </Avatar>
                       <div>
-                        <p className="font-semibold text-sm">{user.name}</p>
+                        <p className="font-semibold text-sm text-foreground">{user.name}</p>
                         <p className="text-xs text-muted-foreground">@{user.username}</p>
                       </div>
                     </div>
-                    <Button variant="outline" size="sm" onClick={() => handleUnblockUser(user.uid)} className="text-green-600 border-green-600 hover:bg-green-50 hover:text-green-700 dark:text-green-400 dark:border-green-400 dark:hover:bg-green-900 dark:hover:text-green-300">
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      onClick={() => handleUnblockUser(user.uid)} 
+                      className="text-green-400 border-green-400/50 hover:bg-green-500/20 hover:text-green-300 hover:border-green-400/70"
+                    >
                       <UserCheck className="mr-1.5 h-4 w-4" /> Unblock
                     </Button>
                   </li>
@@ -127,3 +131,5 @@ export function BlockedUsersSettings() {
     </Card>
   );
 }
+
+    

@@ -6,11 +6,11 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ChatHeader } from './ChatHeader';
 import { MessageBubble } from './MessageBubble';
 import { ChatInput } from './ChatInput';
-import { MessageSquareText, Loader2 } from 'lucide-react';
+import { MessageSquareText, Loader2, Ghost } from 'lucide-react';
 import type { ChatMessage, Chat } from '@/types/chat';
 import type { UserProfile } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
-import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, Timestamp, FieldValue, increment, getDoc } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, Timestamp, FieldValue, increment, getDoc, writeBatch } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 
 interface ChatWindowProps {
@@ -26,6 +26,27 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
+  // Effect to update read status of messages
+  useEffect(() => {
+    if (selectedChat && currentUser && messages.length > 0) {
+      const batch = writeBatch(db);
+      let hasUpdates = false;
+      messages.forEach(msg => {
+        if (msg.senderId !== currentUser.uid && msg.status !== 'read') {
+          const messageRef = doc(db, "chats", selectedChat.id, "messages", msg.id);
+          batch.update(messageRef, { status: 'read' });
+          hasUpdates = true;
+        }
+      });
+      if (hasUpdates) {
+        batch.commit().catch(error => {
+          console.error("Error batch updating message read status:", error);
+        });
+      }
+    }
+  }, [messages, selectedChat, currentUser]); // Re-run when messages, selectedChat, or currentUser changes
+
+
   useEffect(() => {
     if (selectedChat && currentUser) {
       setLoadingMessages(true);
@@ -36,10 +57,10 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
 
       const unsubscribeMessages = onSnapshot(q, (querySnapshot) => {
         const fetchedMessages: ChatMessage[] = [];
-        querySnapshot.forEach((doc) => {
-          const data = doc.data();
+        querySnapshot.forEach((docSnap) => { // Changed doc to docSnap to avoid conflict
+          const data = docSnap.data();
           fetchedMessages.push({
-            id: doc.id,
+            id: docSnap.id,
             ...data,
             timestamp: data.timestamp 
           } as ChatMessage);
@@ -53,35 +74,33 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
         setLoadingMessages(false);
       });
 
-      // Check if current user is blocked by the other participant
       const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUser.uid);
       if (otherParticipantUid) {
         const otherUserDocRef = doc(db, "users", otherParticipantUid);
-        getDoc(otherUserDocRef).then(docSnap => {
+        // Use onSnapshot for real-time updates to other user's block status
+        const unsubscribeOtherUser = onSnapshot(otherUserDocRef, (docSnap) => { // Changed doc to docSnap
           if (docSnap.exists()) {
             const otherUserData = docSnap.data() as UserProfile;
-            if (otherUserData.blockedUsers?.includes(currentUser.uid)) {
-              setIsBlockedByOtherUser(true);
-            } else {
-              setIsBlockedByOtherUser(false);
-            }
+            setIsBlockedByOtherUser(otherUserData.blockedUsers?.includes(currentUser.uid) ?? false);
           } else {
-            setIsBlockedByOtherUser(false); // Assume not blocked if profile not found
+            setIsBlockedByOtherUser(false); 
           }
           setLoadingOtherUserBlockStatus(false);
-        }).catch(error => {
+        }, (error) => {
           console.error("Error fetching other user's block status:", error);
           setIsBlockedByOtherUser(false);
           setLoadingOtherUserBlockStatus(false);
         });
+         return () => { 
+            unsubscribeMessages();
+            unsubscribeOtherUser();
+        };
       } else {
         setIsBlockedByOtherUser(false);
         setLoadingOtherUserBlockStatus(false);
+        return () => { unsubscribeMessages(); };
       }
 
-      return () => {
-        unsubscribeMessages();
-      };
     } else {
       setMessages([]);
       setIsBlockedByOtherUser(false);
@@ -115,29 +134,24 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
     }
 
     if (isBlockedByOtherUser) {
-        toast({ title: "Blocked", description: "You cannot send messages as you have been blocked by this user.", variant: "destructive"});
+        toast({ title: "Blocked by User", description: "You cannot send messages as you have been blocked by this user.", variant: "destructive"});
         return;
     }
-    // IMPORTANT: Add Firestore Security Rules to robustly prevent sending messages if blocked by recipient.
-    // Example rule idea for /chats/{chatId}/messages/{messageId}:
-    // allow create: if request.auth.uid == newData.senderId &&
-    //               request.auth.uid in resource.data.participants &&
-    //               let recipientUid = resource.data.participants.filter(p => p != request.auth.uid)[0];
+    // Firestore Security Rules are CRITICAL here:
+    // e.g. /chats/{chatId}/messages/{messageId}
+    // allow create: if request.auth.uid == request.resource.data.senderId &&
+    //               request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+    //               let recipientUid = get(/databases/$(database)/documents/chats/$(chatId)).data.participants.filter(p => p != request.auth.uid)[0];
     //               let recipientProfile = get(/databases/$(database)/documents/users/$(recipientUid));
     //               !(request.auth.uid in recipientProfile.data.blockedUsers); // Check sender is NOT in recipient's blockedUsers
 
-    const newMessageData: {
-      senderId: string;
-      text: string;
-      timestamp: FieldValue;
-      senderName?: string;
-      senderAvatar?: string;
-    } = {
+    const newMessageData: Omit<ChatMessage, 'id' | 'timestamp'> & { timestamp: FieldValue, status: 'sent' } = {
       senderId: currentUser.uid,
       text: messageText,
       timestamp: serverTimestamp(),
       senderName: currentUser.name,
       senderAvatar: currentUser.avatar || '',
+      status: 'sent',
     };
 
     try {
@@ -154,6 +168,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
         [`participantInfo.${currentUser.uid}.name`]: currentUser.name,
         [`participantInfo.${currentUser.uid}.username`]: currentUser.username,
         [`participantInfo.${currentUser.uid}.avatar`]: currentUser.avatar || '',
+        [`typingStatus.${currentUser.uid}`]: false, // Stop typing indicator on send
       };
 
       if (otherParticipantUid) {
@@ -183,11 +198,11 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
 
   if (!selectedChat) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-muted/30">
-        <MessageSquareText className="w-24 h-24 text-muted-foreground mb-6" />
-        <h2 className="text-2xl font-headline font-semibold text-foreground mb-2">Welcome to WhisperNet</h2>
+      <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-background">
+        <Ghost className="w-24 h-24 text-primary/70 mb-6 animate-pulse" />
+        <h2 className="text-2xl font-headline font-semibold text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent mb-2">Welcome to Ghostly</h2>
         <p className="text-muted-foreground max-w-sm">
-          Select an existing chat from the sidebar, or search for users to start a new conversation.
+          Select a chat or search for users to start a new conversation.
         </p>
       </div>
     );
@@ -195,7 +210,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
   
   if (loadingMessages || loadingOtherUserBlockStatus) {
      return (
-      <div className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col bg-background">
         <ChatHeader
           selectedChat={selectedChat}
           currentUserProfile={currentUser}
@@ -203,7 +218,13 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
         <div className="flex-1 flex justify-center items-center p-4">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
-         <ChatInput onSendMessage={handleSendMessage} isBlocked={isChattingUserBlockedByCurrentUser} isBlockedByOtherUser={isBlockedByOtherUser} />
+         <ChatInput 
+            selectedChat={selectedChat} 
+            currentUser={currentUser} 
+            onSendMessage={handleSendMessage} 
+            isBlocked={isChattingUserBlockedByCurrentUser} 
+            isBlockedByOtherUser={isBlockedByOtherUser} 
+        />
       </div>
     );
   }
@@ -216,7 +237,7 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
         selectedChat={selectedChat}
         currentUserProfile={currentUser}
       />
-      <ScrollArea className="flex-1 p-4" ref={scrollAreaRef}>
+      <ScrollArea className="flex-1 p-4 bg-gradient-to-br from-background via-slate-900/5 to-background" ref={scrollAreaRef}>
         <div className="space-y-2">
           {messages.map((msg) => (
             <MessageBubble
@@ -229,7 +250,15 @@ export function ChatWindow({ currentUser, selectedChat }: ChatWindowProps) {
           ))}
         </div>
       </ScrollArea>
-      <ChatInput onSendMessage={handleSendMessage} isBlocked={isChattingUserBlockedByCurrentUser} isBlockedByOtherUser={isBlockedByOtherUser} />
+      <ChatInput 
+        selectedChat={selectedChat} 
+        currentUser={currentUser} 
+        onSendMessage={handleSendMessage} 
+        isBlocked={isChattingUserBlockedByCurrentUser} 
+        isBlockedByOtherUser={isBlockedByOtherUser} 
+      />
     </div>
   );
 }
+
+    

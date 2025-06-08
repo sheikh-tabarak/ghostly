@@ -12,14 +12,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from '@/hooks/use-toast';
-import { Loader2 } from 'lucide-react'; // Removed UploadCloud as we're not doing file uploads yet
+import { Loader2, Save } from 'lucide-react'; 
 import { useAuth, UserProfile } from '@/contexts/AuthContext';
-import { doc, updateDoc, getDoc } from "firebase/firestore";
+import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 const profileFormSchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters.").max(50, "Full name too long."),
-  username: z.string(), // Username is not editable here, fetched from AuthContext
+  username: z.string(), 
   statusMessage: z.string().max(100, "Status message too long.").optional().nullable(),
   avatarUrl: z.string().url("Invalid URL for avatar.").optional().or(z.literal('')).nullable(),
 });
@@ -63,9 +63,9 @@ export function ProfileSettings() {
     try {
       const userDocRef = doc(db, "users", currentUser.uid);
       await updateDoc(userDocRef, {
-        name: data.fullName, // 'name' field in Firestore
-        statusMessage: data.statusMessage || "", // Ensure empty string if null/undefined
-        avatar: data.avatarUrl || "", // Ensure empty string if null/undefined
+        name: data.fullName, 
+        statusMessage: data.statusMessage || "", 
+        avatar: data.avatarUrl || "", 
       });
       toast({ title: "Profile Updated", description: "Your profile information has been saved." });
     } catch (error) {
@@ -76,27 +76,12 @@ export function ProfileSettings() {
     }
   };
   
-  // const handleAvatarFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-  //   // File upload logic would go here. For now, we use URL input.
-  //   const file = event.target.files?.[0];
-  //   if (file) {
-  //     const reader = new FileReader();
-  //     reader.onloadend = () => {
-  //       const result = reader.result as string;
-  //       setPreviewAvatar(result);
-  //       form.setValue("avatarUrl", result); // In real app, upload then set URL
-  //     };
-  //     reader.readAsDataURL(file);
-  //   }
-  // };
-
-
   if (authLoading || !userProfile) {
     return (
-      <Card>
+      <Card className="glassmorphic">
         <CardHeader>
-          <CardTitle className="font-headline text-2xl">Profile Settings</CardTitle>
-          <CardDescription>Manage your account details and preferences.</CardDescription>
+          <CardTitle className="font-headline text-2xl text-gradient-primary-accent">Profile Settings</CardTitle>
+          <CardDescription className="text-muted-foreground">Manage your account details and preferences.</CardDescription>
         </CardHeader>
         <CardContent className="flex justify-center items-center py-10">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -107,16 +92,16 @@ export function ProfileSettings() {
   
 
   return (
-    <Card>
+    <Card className="glassmorphic shadow-xl">
       <CardHeader>
-        <CardTitle className="font-headline text-2xl">Profile Settings</CardTitle>
-        <CardDescription>Manage your account details and preferences.</CardDescription>
+        <CardTitle className="font-headline text-2xl text-gradient-primary-accent">Profile Settings</CardTitle>
+        <CardDescription className="text-muted-foreground">Manage your account details and preferences.</CardDescription>
       </CardHeader>
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)}>
           <CardContent className="space-y-6">
             <div className="flex flex-col items-center space-y-4">
-              <Avatar className="h-24 w-24">
+              <Avatar className="h-24 w-24 border-2 border-primary/50">
                 <AvatarImage src={previewAvatar || `https://placehold.co/96x96.png?text=${userProfile.name.charAt(0)}`} alt={userProfile.name} data-ai-hint="user large_avatar" />
                 <AvatarFallback>{userProfile.name.charAt(0)}</AvatarFallback>
               </Avatar>
@@ -125,19 +110,19 @@ export function ProfileSettings() {
                 name="avatarUrl"
                 render={({ field }) => (
                   <FormItem className="w-full max-w-xs">
-                    <FormLabel htmlFor="avatar-url-input">Avatar Image URL</FormLabel>
+                    <FormLabel htmlFor="avatar-url-input" className="text-foreground/80">Avatar Image URL</FormLabel>
                      <FormControl>
                         <Input 
                             id="avatar-url-input" 
                             placeholder="https://example.com/avatar.png" 
                             {...field} 
-                            value={field.value ?? ''} // Handle null value from schema
+                            value={field.value ?? ''} 
                             onChange={(e) => { field.onChange(e); setPreviewAvatar(e.target.value); }}
-                            className="text-sm"
+                            className="text-sm bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60"
                             disabled={isSubmitting}
                         />
                     </FormControl>
-                    <FormDescription>Enter a URL for your avatar image.</FormDescription>
+                    <FormDescription className="text-muted-foreground/70">Enter a URL for your avatar image.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -149,9 +134,9 @@ export function ProfileSettings() {
               name="fullName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Full Name</FormLabel>
+                  <FormLabel className="text-foreground/80">Display Name</FormLabel>
                   <FormControl>
-                    <Input {...field} disabled={isSubmitting} />
+                    <Input {...field} disabled={isSubmitting} className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60"/>
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -162,11 +147,11 @@ export function ProfileSettings() {
               name="username"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Username</FormLabel>
+                  <FormLabel className="text-foreground/80">Username</FormLabel>
                   <FormControl>
-                    <Input {...field} disabled />
+                    <Input {...field} disabled className="bg-input/50 backdrop-blur-sm border-border/30"/>
                   </FormControl>
-                  <FormDescription>Username cannot be changed.</FormDescription>
+                  <FormDescription className="text-muted-foreground/70">Username cannot be changed.</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -176,13 +161,14 @@ export function ProfileSettings() {
               name="statusMessage"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Status Message</FormLabel>
+                  <FormLabel className="text-foreground/80">Status Message</FormLabel>
                   <FormControl>
                     <Textarea 
                       placeholder="What's on your mind?" 
                       {...field} 
-                      value={field.value ?? ''} // Handle null value
+                      value={field.value ?? ''} 
                       disabled={isSubmitting}
+                      className="bg-input/70 backdrop-blur-sm border-border/50 focus:ring-primary/60 focus:border-primary/60"
                     />
                   </FormControl>
                   <FormMessage />
@@ -191,8 +177,8 @@ export function ProfileSettings() {
             />
           </CardContent>
           <CardFooter>
-            <Button type="submit" className="ml-auto" disabled={isSubmitting}>
-              {isSubmitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save Changes"}
+            <Button type="submit" className="ml-auto bg-gradient-to-r from-primary to-accent hover:opacity-90 transition-opacity text-primary-foreground shadow-lg hover:shadow-primary/40" disabled={isSubmitting}>
+              {isSubmitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : <><Save className="mr-2 h-4 w-4"/>Save Changes</>}
             </Button>
           </CardFooter>
         </form>
@@ -200,3 +186,5 @@ export function ProfileSettings() {
     </Card>
   );
 }
+
+    
