@@ -48,7 +48,7 @@ export function LoginForm() {
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true);
-    const dummyEmail = `${values.username.toLowerCase()}@ghostly.app`; // Updated domain
+    const dummyEmail = `${values.username.toLowerCase()}@ghostly.app`;
 
     try {
       await signInWithEmailAndPassword(auth, dummyEmail, values.password);
@@ -56,16 +56,28 @@ export function LoginForm() {
         title: "Login Successful",
         description: `Welcome back, ${values.username}!`,
       });
-      router.push("/chat"); 
+      router.push("/chat");
     } catch (error: any) {
-      console.error("Login error:", error);
-      let errorMessage = "Invalid username or password. Please try again.";
-      if (error.code === "auth/user-not-found" || error.code === "auth/wrong-password" || error.code === "auth/invalid-credential") {
-         errorMessage = "Invalid username or password.";
+      let toastMessage = "Invalid username or password. Please try again.";
+      let toastTitle = "Login Failed";
+
+      if (error.code === "auth/user-not-found" ||
+          error.code === "auth/wrong-password" ||
+          error.code === "auth/invalid-credential") {
+        // These are common authentication errors due to incorrect user input.
+        // A user-friendly toast is shown, so verbose console logging for these can be avoided.
+        toastMessage = "Invalid username or password. Please ensure your credentials are correct and try again.";
+        // console.warn(`Login attempt failed: ${error.code} for user ${values.username}`); // Optional: less verbose logging
+      } else {
+        // For other unexpected errors (e.g., network issues, Firebase service errors)
+        console.error("Login error (unexpected):", error); // Log the full error for debugging
+        toastMessage = "An unexpected error occurred during login. Please try again later.";
+        toastTitle = "Login Error";
       }
+
       toast({
-        title: "Login Failed",
-        description: errorMessage,
+        title: toastTitle,
+        description: toastMessage,
         variant: "destructive",
       });
     } finally {
@@ -126,5 +138,3 @@ export function LoginForm() {
     </Card>
   );
 }
-
-    
