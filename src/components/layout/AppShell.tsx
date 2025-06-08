@@ -34,7 +34,8 @@ import {
   setDoc,
   serverTimestamp,
   limit,
-  getDocs
+  getDocs,
+  FieldValue
 } from 'firebase/firestore';
 import type { Chat, ParticipantInfo } from '@/types/chat';
 
@@ -157,6 +158,12 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
   
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
 
+  const getOtherParticipant = (chat: Chat): ParticipantInfo | null => {
+    if (!currentUser) return null;
+    const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
+    return otherUid ? chat.participantInfo[otherUid] : null;
+  };
+
   const filteredConversations = chatConversations.filter(convo => {
     if (!currentUser || !searchTerm.trim()) return true; // Show all if no search term
     const otherParticipant = getOtherParticipant(convo);
@@ -182,7 +189,17 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
       const chatSnap = await getDoc(chatDocRef);
   
       if (chatSnap.exists()) {
-        const existingChat = { id: chatSnap.id, ...chatSnap.data() } as Chat;
+        const existingChatData = chatSnap.data();
+        const existingChat: Chat = {
+          id: chatSnap.id,
+          participants: existingChatData.participants,
+          participantInfo: existingChatData.participantInfo,
+          lastMessageText: existingChatData.lastMessageText,
+          lastMessageTimestamp: existingChatData.lastMessageTimestamp,
+          lastMessageSenderId: existingChatData.lastMessageSenderId,
+          createdAt: existingChatData.createdAt,
+          updatedAt: existingChatData.updatedAt,
+        };
         onSelectChat(existingChat);
       } else {
         const now = serverTimestamp();
@@ -209,17 +226,15 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
   
         await setDoc(chatDocRef, newChatData);
         
-        // Construct a chat object for immediate selection
-        // Server timestamps will be pending, but onSnapshot will provide the final version.
         const chatToSelect: Chat = {
           id: chatId,
           participants: newChatData.participants,
           participantInfo: newChatData.participantInfo,
           lastMessageText: newChatData.lastMessageText,
-          lastMessageTimestamp: Timestamp.now(), // Use client timestamp for optimistic UI
+          lastMessageTimestamp: Timestamp.now(), 
           lastMessageSenderId: newChatData.lastMessageSenderId,
-          createdAt: Timestamp.now(), // Optimistic
-          updatedAt: Timestamp.now(), // Optimistic
+          createdAt: Timestamp.now(), 
+          updatedAt: Timestamp.now(), 
         };
         onSelectChat(chatToSelect);
         toast({ title: "Chat Started", description: `You can now message ${targetUser.name}.` });
@@ -242,19 +257,19 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
   }
 
   const displayUser = userProfile;
-
-  const getOtherParticipant = (chat: Chat): ParticipantInfo | null => {
-    if (!currentUser) return null;
-    const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
-    return otherUid ? chat.participantInfo[otherUid] : null;
-  };
   
-  const formatRelativeTime = (timestamp: Timestamp | undefined | null): string => {
+  const formatRelativeTime = (timestamp: Timestamp | FieldValue | undefined | null): string => {
     if (!timestamp) return '';
-    // Check if it's a Firestore serverTimestamp placeholder (usually an object with toDate method)
-    // or already a JS Date (e.g. from optimistic update)
-    const date = (timestamp instanceof Timestamp) ? timestamp.toDate() : (timestamp instanceof Date ? timestamp : null);
-    if (!date) return '';
+    
+    let date: Date | null = null;
+    if (timestamp instanceof Timestamp) {
+      date = timestamp.toDate();
+    } else if (timestamp instanceof Date) { // Should not happen with Firestore, but good fallback
+      date = timestamp;
+    }
+    // FieldValue (serverTimestamp) won't be a Date until resolved.
+    // onSnapshot will eventually provide a Timestamp.
+    if (!date) return 'sending...';
 
 
     const now = new Date();
@@ -382,8 +397,6 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
                  </div>
             )}
 
-            {/* Display existing conversations if not searching, or if search yielded results (they are shown above separator) */}
-            {/* Also show if sidebar is loading */}
             {sidebarLoading && !searchTerm ? (
               <div className="flex justify-center items-center h-32">
                 <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -451,7 +464,7 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
               <Menu className="h-6 w-6" />
             </Button>
             <h1 className="font-headline text-xl font-bold text-primary">
-              {selectedChat && currentUser ? (getOtherParticipant(selectedChat)?.name || "Chat") : (displayUser ? "WhisperNet" : "")}
+              {selectedChat && currentUser && displayUser ? (getOtherParticipant(selectedChat)?.name || "Chat") : (displayUser ? "WhisperNet" : "")}
             </h1>
             {displayUser ? (
               <Avatar className="h-8 w-8">
@@ -467,3 +480,4 @@ export function AppShell({ children, selectedChat, onSelectChat }: AppShellProps
     </div>
   );
 }
+
