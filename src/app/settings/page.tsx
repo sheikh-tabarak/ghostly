@@ -55,7 +55,6 @@ export default function SettingsPage() {
     );
   }
   
-  // Fallback if userProfile is not loaded for any other reason after auth.
   if (!userProfile) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background">
@@ -67,7 +66,7 @@ export default function SettingsPage() {
 
   return (
     <AppShell>
-      <div className="flex-1 flex flex-col bg-muted/30">
+      <div className="flex-1 flex flex-col bg-muted/30 min-h-0"> {/* Added min-h-0 */}
         <header className="bg-card p-6 border-b shadow-sm">
           <h1 className="font-headline text-3xl font-semibold text-foreground">Settings</h1>
           <p className="text-muted-foreground">Manage your WhisperNet account and preferences.</p>
