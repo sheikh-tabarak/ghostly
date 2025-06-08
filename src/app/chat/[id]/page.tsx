@@ -3,7 +3,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ChatWindow } from '@/components/chat/ChatWindow';
-import { useRouter, useParams }S from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { Loader2, AlertTriangle, MessageSquareOff } from 'lucide-react';
 import type { Chat } from '@/types/chat';
