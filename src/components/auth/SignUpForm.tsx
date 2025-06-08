@@ -90,7 +90,7 @@ export function SignUpForm() {
       let errorMessage = "Failed to create account. Please try again.";
       if (error.code === "auth/email-already-in-use") {
         // This error implies the username (via dummy email) is taken
-        errorMessage = "This username is already taken. Please choose another one.";
+        errorMessage = `The username '${values.username}' is already taken. Please choose a different one.`;
         form.setError("username", { type: "manual", message: errorMessage });
       } else if (error.code === "auth/weak-password") {
         errorMessage = "Password is too weak. Please choose a stronger password.";
