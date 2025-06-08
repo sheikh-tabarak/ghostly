@@ -3,8 +3,8 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation'; // Added useParams
-import { Home, MessageSquareText, Search, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, ChevronLeft, ChevronRight, Loader2, ShieldCheck, MessageCircle, ListFilter } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Home, MessageSquareText, Search, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, ChevronLeft, ChevronRight, Loader2, ShieldCheck, MessageCircle, ListFilter, Palette } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -18,7 +18,12 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  DropdownMenuPortal,
 } from "@/components/ui/dropdown-menu";
+import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth, UserProfile } from '@/contexts/AuthContext';
@@ -44,9 +49,9 @@ import type { Chat, ParticipantInfo } from '@/types/chat';
 
 interface AppShellProps {
   children: React.ReactNode;
-  initialChats?: Chat[]; // Chats to display in sidebar, provided by layout
-  activeChatId?: string | null; // ID of the currently active chat, from URL
-  onSelectChat?: (chat: Chat) => void; // Function to handle chat selection (navigation)
+  initialChats?: Chat[];
+  activeChatId?: string | null;
+  onSelectChat?: (chat: Chat) => void;
 }
 
 type ChatViewFilter = 'active' | 'blocked' | 'all';
@@ -55,17 +60,13 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const { currentUser, userProfile, loading: authLoading, logout } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
-  // chatConversations will now primarily be fed by initialChats or live updates if AppShell directly listens
   const [chatConversations, setChatConversations] = useState<Chat[]>(initialChats);
-  const [sidebarLoading, setSidebarLoading] = useState(true); // Manages loading state for chats in sidebar
+  const [sidebarLoading, setSidebarLoading] = useState(true);
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [chatViewFilter, setChatViewFilter] = useState<ChatViewFilter>('active');
   const router = useRouter();
   const { toast } = useToast();
-  // const params = useParams(); // Get router params
-  // const activeChatIdFromUrl = typeof params?.id === 'string' ? params.id : null;
-
 
   const getOtherParticipant = useCallback((chat: Chat): ParticipantInfo | null => {
     if (!currentUser) return null;
@@ -79,7 +80,6 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
     }
   }, [currentUser, authLoading, router]);
 
-  // Listen for real-time chat updates for the sidebar
   useEffect(() => {
     if (currentUser && userProfile) {
       setSidebarLoading(true);
@@ -111,13 +111,11 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
 
       return () => unsubscribe();
     } else {
-      setChatConversations([]); // Clear chats if no user
+      setChatConversations([]);
       setSidebarLoading(false);
     }
   }, [currentUser, userProfile, toast]);
 
-
-  // Reset unread count when a chat becomes active (selected)
   useEffect(() => {
     if (activeChatId && currentUser && userProfile) {
       const activeConvo = chatConversations.find(c => c.id === activeChatId);
@@ -134,7 +132,6 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
       }
     }
   }, [activeChatId, currentUser, userProfile, chatConversations]);
-
 
   useEffect(() => {
     if (!searchTerm.trim()) {
@@ -161,7 +158,6 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
         const querySnapshot = await getDocs(qUsers);
         const users: UserProfile[] = [];
         querySnapshot.forEach((docSnap) => {
-          // Exclude self and users blocked by current user
           if (docSnap.id !== currentUser.uid && !userProfile.blockedUsers?.includes(docSnap.id)) { 
             users.push({ uid: docSnap.id, ...docSnap.data() } as UserProfile);
           }
@@ -183,10 +179,8 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
     return () => clearTimeout(debounceTimer);
   }, [searchTerm, currentUser, userProfile, toast]);
 
-
   const handleLogout = async () => {
     await logout();
-    // router.push('/login'); // AuthContext logout now handles redirect
     toast({ title: "Logged Out", description: "You have been successfully logged out." });
   };
 
@@ -195,7 +189,7 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
   const displayedConversations = useMemo(() => {
     let convos = chatConversations;
 
-    if (userProfile && currentUser) { // Added currentUser check
+    if (userProfile && currentUser) {
       if (chatViewFilter === 'active') {
         convos = convos.filter(chat => {
           const otherUid = chat.participants.find(uid => uid !== currentUser.uid);
@@ -208,9 +202,8 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
         });
       }
     }
-    // 'all' filter shows all original conversations (already filtered by participant)
-
-    if (!searchTerm.trim() || searchResults.length > 0) return convos; // Show existing chats if search yields users
+    
+    if (!searchTerm.trim() || searchResults.length > 0) return convos;
 
     return convos.filter(convo => {
       const otherParticipant = getOtherParticipant(convo);
@@ -219,7 +212,6 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
              otherParticipant.username.toLowerCase().includes(searchTerm.toLowerCase());
     });
   }, [chatConversations, userProfile, currentUser, chatViewFilter, searchTerm, searchResults.length, getOtherParticipant]);
-
 
   const handleStartChat = async (targetUser: UserProfile) => {
     if (!currentUser || !userProfile) {
@@ -269,11 +261,10 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
           updatedAt: now,
         };
         await setDoc(chatDocRef, newChatData);
-        // Create a client-side representation immediately for selection
         chatToSelect = { 
             id: chatId, 
             ...newChatData, 
-            lastMessageTimestamp: Timestamp.now(), // Use client-side for immediate UI
+            lastMessageTimestamp: Timestamp.now(),
             createdAt: Timestamp.now(),
             updatedAt: Timestamp.now()
         } as Chat;
@@ -281,9 +272,8 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
       }
       
       if (onSelectChat) {
-        onSelectChat(chatToSelect); // This will navigate to /chat/[chatId]
+        onSelectChat(chatToSelect);
       } else {
-        // Fallback if onSelectChat is not provided (e.g., if AppShell used outside ChatLayout)
         router.push(`/chat/${chatToSelect.id}`);
       }
       setSearchTerm('');
@@ -293,7 +283,6 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
       toast({ title: "Chat Error", description: "Could not start or find the chat.", variant: "destructive" });
     }
   };
-
 
   if (authLoading || !userProfile && currentUser) {
      return (
@@ -324,9 +313,8 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
     return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
 
-
   return (
-    <div className="flex h-screen bg-sidebar-background text-sidebar-foreground">
+    <div className="flex h-screen bg-sidebar text-sidebar-foreground">
       <aside className={cn(
         "bg-card text-card-foreground flex flex-col transition-all duration-300 ease-in-out fixed inset-y-0 left-0 z-30 md:static md:z-auto md:translate-x-0",
         isSidebarOpen ? "w-72" : "w-0 md:w-20",
@@ -365,10 +353,22 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
               <DropdownMenuContent align="start" className="w-56 bg-card text-card-foreground border-border">
                 <DropdownMenuLabel>My Account</DropdownMenuLabel>
                 <DropdownMenuSeparator className="bg-border"/>
-                <DropdownMenuItem onSelect={() => router.push('/settings')}>
+                <DropdownMenuItem onSelect={() => router.push('/chat/settings')}>
                   <Settings className="mr-2 h-4 w-4" />
                   <span>Settings</span>
                 </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Palette className="mr-2 h-4 w-4" />
+                    <span>Theme</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuPortal>
+                    <DropdownMenuSubContent>
+                      <ThemeToggle />
+                    </DropdownMenuSubContent>
+                  </DropdownMenuPortal>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator className="bg-border"/>
                 <DropdownMenuItem onSelect={handleLogout} className="text-destructive focus:text-destructive-foreground focus:bg-destructive">
                   <LogOut className="mr-2 h-4 w-4" />
                   <span>Log Out</span>
@@ -451,7 +451,6 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
                  </div>
             )}
             
-            {/* Display existing chats only if not actively searching for users or if search term is empty */}
             {(!searchTerm.trim() || searchResults.length === 0) && (
               <>
                 {sidebarLoading && displayedConversations.length === 0 ? (
@@ -511,7 +510,7 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
                 ) : (
                   isSidebarOpen && !sidebarLoading && (
                     <div className="p-4 text-center text-sm text-muted-foreground">
-                      {chatViewFilter === 'active' && "No active chats. Search for users to start a conversation!"}
+                      {chatViewFilter === 'active' && "No active chats yet. Search for users to start!"}
                       {chatViewFilter === 'blocked' && "You haven't blocked any chats."}
                       {chatViewFilter === 'all' && "No chats found. Start a new conversation!"}
                     </div>
@@ -520,10 +519,9 @@ export function AppShell({ children, initialChats = [], activeChatId, onSelectCh
               </>
             )}
 
-
             {!isSidebarOpen && displayUser && (
               <div className="flex flex-col items-center mt-4 space-y-2">
-                 <Link href="/settings">
+                 <Link href="/chat/settings">
                     <Button variant="ghost" size="icon" title="Settings">
                         <Settings className="h-5 w-5" />
                     </Button>

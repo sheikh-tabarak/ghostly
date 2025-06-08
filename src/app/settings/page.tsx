@@ -1,8 +1,6 @@
-
 "use client";
 
 import React, { useEffect } from 'react';
-// Removed AppShell import as it's now part of ChatLayout
 import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { BlockedUsersSettings } from '@/components/settings/BlockedUsers';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -11,11 +9,6 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 
-// Note: This page will now be wrapped by /src/app/chat/layout.tsx if navigated from within the chat area.
-// If accessed directly or from a non-chat layout, it will need its own shell or be simpler.
-// For consistency, we assume it might be part of a larger app structure where AppShell is provided by a layout.
-// If settings is meant to be standalone or use a different shell, this page would need its own AppShell or similar.
-// Given the prompt implies AppShell was previously here, we'll assume it's provided by a layout like ChatLayout.
 
 export default function SettingsPage() {
   const { currentUser, userProfile, loading: authLoading, logout } = useAuth();
@@ -60,7 +53,7 @@ export default function SettingsPage() {
     );
   }
   
-  if (!userProfile && currentUser) { // Check specifically if profile is null while user object exists
+  if (!userProfile && currentUser) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background">
          <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
@@ -69,16 +62,11 @@ export default function SettingsPage() {
     );
   }
 
-  // If neither currentUser nor userProfile exists, redirect should have happened.
-  // This is a fallback if userProfile is somehow null without currentUser being null (which is unlikely with current AuthContext logic).
   if (!userProfile) { 
-     router.push('/login'); // or show a generic error/loader
+     router.push('/login'); 
      return <div className="flex flex-col items-center justify-center min-h-screen bg-background"><Loader2 className="h-12 w-12 animate-spin text-primary"/></div>;
   }
 
-
-  // AppShell is removed from direct rendering here. It's expected to be provided by a layout (e.g., /src/app/chat/layout.tsx)
-  // The content below is what would be {children} for that layout.
   return (
       <div className="flex-1 flex flex-col bg-muted/30 min-h-0">
         <header className="bg-card p-6 border-b shadow-sm">
@@ -86,7 +74,7 @@ export default function SettingsPage() {
           <p className="text-muted-foreground">Manage your WhisperNet account and preferences.</p>
         </header>
         
-        <main className="flex-1 p-6 overflow-y-auto"> {/* Ensure this main area can scroll */}
+        <main className="flex-1 p-6 overflow-y-auto">
           <Tabs defaultValue="profile" className="w-full">
             <TabsList className="grid w-full grid-cols-2 md:w-auto md:inline-flex mb-6">
               <TabsTrigger value="profile" className="font-medium">
