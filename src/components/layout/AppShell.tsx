@@ -23,7 +23,6 @@ import {
   DropdownMenuSubContent,
   DropdownMenuPortal,
 } from "@/components/ui/dropdown-menu";
-import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth, UserProfile } from '@/contexts/AuthContext';
@@ -51,7 +50,6 @@ interface AppShellProps {
   children: React.ReactNode;
   initialChats?: Chat[];
   activeChatId?: string | null;
-  // onSelectChat is now handled by router.push in this component directly
 }
 
 type ChatViewFilter = 'active' | 'blocked' | 'all';
@@ -71,7 +69,7 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
 
   useEffect(() => {
     const checkMobile = () => {
-      setIsMobileView(window.innerWidth < 768); // Standard md breakpoint
+      setIsMobileView(window.innerWidth < 768); 
     };
     checkMobile();
     window.addEventListener('resize', checkMobile);
@@ -82,7 +80,7 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
   const handleSelectChat = (chat: Chat) => {
     router.push(`/chat/${chat.id}`);
     if (isMobileView && isSidebarOpen) {
-      setIsSidebarOpen(false); // Close sidebar on mobile after selection
+      setIsSidebarOpen(false); 
     }
   };
 
@@ -286,16 +284,19 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
         chatToSelect = { 
             id: chatId, 
             ...newChatData, 
-            lastMessageTimestamp: Timestamp.now(), // Use client-side timestamp for immediate UI update
+            lastMessageTimestamp: Timestamp.now(), 
             createdAt: Timestamp.now(),
             updatedAt: Timestamp.now()
-        } as Chat; // Cast carefully, serverTimestamp fields will resolve later
+        } as Chat; 
         toast({ title: "Chat Started", description: `You can now message ${targetUser.name}.` });
       }
       
-      handleSelectChat(chatToSelect); // Use the navigation handler
+      handleSelectChat(chatToSelect); 
       setSearchTerm('');
       setSearchResults([]);
+      if (isMobileView && isSidebarOpen) {
+        setIsSidebarOpen(false);
+      }
     } catch (error) {
       console.error("Error starting chat:", error);
       toast({ title: "Chat Error", description: "Could not start or find the chat.", variant: "destructive" });
@@ -336,7 +337,7 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
       <aside className={cn(
         "bg-card/80 backdrop-blur-lg text-card-foreground flex flex-col transition-all duration-300 ease-in-out fixed inset-y-0 left-0 z-30 md:static md:z-auto md:translate-x-0",
         isSidebarOpen ? "w-72" : "w-0 md:w-20",
-        "overflow-hidden border-r border-border/50 shadow-2xl" // Enhanced shadow
+        "overflow-hidden border-r border-border/50 shadow-2xl" 
       )}>
         <div className={cn("flex items-center justify-between p-4 border-b border-border/50", isSidebarOpen ? "" : "md:justify-center")}>
           {isSidebarOpen && (
@@ -375,17 +376,6 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
                   <Settings className="mr-2 h-4 w-4 text-primary" />
                   <span>Settings</span>
                 </DropdownMenuItem>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger className="hover:bg-primary/10 focus:bg-primary/10">
-                    <Palette className="mr-2 h-4 w-4 text-primary" />
-                    <span>Theme</span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuPortal>
-                    <DropdownMenuSubContent className="bg-card/90 backdrop-blur-md border-border/50">
-                      <ThemeToggle />
-                    </DropdownMenuSubContent>
-                  </DropdownMenuPortal>
-                </DropdownMenuSub>
                 <DropdownMenuSeparator className="bg-border/50"/>
                 <DropdownMenuItem onSelect={handleLogout} className="text-destructive focus:text-destructive focus:bg-destructive/20">
                   <LogOut className="mr-2 h-4 w-4" />
@@ -491,7 +481,7 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
                             "w-full justify-start mb-1 h-auto py-2 text-card-foreground",
                             isCurrentChatSelected ? "bg-primary/20 hover:bg-primary/30" : "hover:bg-primary/10",
                             isSidebarOpen ? "px-3" : "md:px-0 md:justify-center md:h-12",
-                            unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "border-l-2 border-accent font-semibold" : ""
+                            unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "border-l-2 border-accent" : ""
                         )}
                         onClick={() => handleSelectChat(chat)}
                         title={otherParticipant.name}
@@ -502,7 +492,7 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
                         </Avatar>
                         {isSidebarOpen && (
                           <div className="text-left flex-1 overflow-hidden">
-                            <p className={cn("text-sm truncate", unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "font-bold text-accent" : "font-medium text-foreground")}>
+                            <p className={cn("text-sm truncate", unreadCountForCurrentUser > 0 && !isCurrentChatSelected ? "font-bold text-primary" : "font-medium text-foreground")}>
                                 {otherParticipant.name}
                             </p>
                             <div className="flex justify-between items-center">
@@ -529,9 +519,9 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
                 ) : (
                   isSidebarOpen && !sidebarLoading && (
                     <div className="p-4 text-center text-sm text-muted-foreground">
-                      {chatViewFilter === 'active' && "No active chats. Search for users to start!"}
+                      {chatViewFilter === 'active' && "No active chats. Search for users to start Ghostly chats!"}
                       {chatViewFilter === 'blocked' && "You haven't blocked any chats."}
-                      {chatViewFilter === 'all' && "No chats found. Start a new conversation!"}
+                      {chatViewFilter === 'all' && "No chats found. Start a new Ghostly conversation!"}
                     </div>
                   )
                 )}
@@ -576,5 +566,3 @@ export function AppShell({ children, initialChats = [], activeChatId }: AppShell
     </div>
   );
 }
-
-    

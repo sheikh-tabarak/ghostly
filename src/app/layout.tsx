@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   title: 'Ghostly - Anonymous Conversations',
   description: 'Privacy-first chat platform for simple and anonymous communication.',
   icons: {
-    icon: '/favicon.ico', // You might want to create a new favicon for Ghostly
+    icon: '/favicon.ico', 
   },
 };
 
@@ -32,8 +32,8 @@ export default function RootLayout({
       )}>
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark" // Force dark theme as per new design
-          enableSystem={false} // Disable system theme preference if forcing dark
+          defaultTheme="dark" 
+          enableSystem={false} 
           disableTransitionOnChange
         >
           <AuthProvider>
@@ -45,5 +45,3 @@ export default function RootLayout({
     </html>
   );
 }
-
-    
