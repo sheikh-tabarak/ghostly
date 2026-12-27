@@ -1,122 +1,262 @@
-
 "use client";
 
 import React from 'react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useRouter } from 'next/navigation';
+import {
+  ChevronLeft,
+  MoreVertical,
+  Search,
+  UserX,
+  UserCheck,
+  ShieldAlert,
+  Info,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { MoreVertical, UserX, UserCheck, ShieldAlert, MessageCircle } from 'lucide-react';
+import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 import type { Chat } from '@/types/chat';
 import type { UserProfile } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
 import { doc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { UserAvatar } from './UserAvatar';
+import { formatLastSeen, isUserOnline } from '@/lib/chat-utils';
 
 interface ChatHeaderProps {
-  selectedChat: Chat | null;
-  currentUserProfile: UserProfile | null; 
+  selectedChat: Chat;
+  currentUserProfile: UserProfile;
+  otherUserProfile: UserProfile | null;
+  searchOpen: boolean;
+  searchQuery: string;
+  searchMatchCount: number;
+  onToggleSearch: () => void;
+  onSearchChange: (value: string) => void;
+  onOpenInfo: () => void;
 }
 
-export function ChatHeader({ selectedChat, currentUserProfile }: ChatHeaderProps) {
+export function ChatHeader({
+  selectedChat,
+  currentUserProfile,
+  otherUserProfile,
+  searchOpen,
+  searchQuery,
+  searchMatchCount,
+  onToggleSearch,
+  onSearchChange,
+  onOpenInfo,
+}: ChatHeaderProps) {
   const { toast } = useToast();
+  const router = useRouter();
 
-  if (!selectedChat || !currentUserProfile) {
-    return (
-      <div className="p-4 border-b border-border/50 bg-card/80 backdrop-blur-lg flex items-center justify-between h-[73px] shadow-md">
-        <p className="font-semibold text-lg font-headline text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent">Select a chat</p>
-      </div>
-    );
-  }
+  const otherParticipantUid = selectedChat.participants.find(
+    (uid) => uid !== currentUserProfile.uid
+  );
+  const otherParticipantInfo = otherParticipantUid
+    ? selectedChat.participantInfo?.[otherParticipantUid]
+    : null;
 
-  const otherParticipantUid = selectedChat.participants.find(uid => uid !== currentUserProfile.uid);
-  const otherParticipantInfo = otherParticipantUid ? selectedChat.participantInfo[otherParticipantUid] : null;
-  const isTyping = otherParticipantUid && selectedChat.typingStatus && selectedChat.typingStatus[otherParticipantUid];
+  const isTyping = !!(
+    otherParticipantUid && selectedChat.typingStatus?.[otherParticipantUid]
+  );
+  const isBlockedByCurrentUser = currentUserProfile.blockedUsers?.includes(
+    otherParticipantUid || ''
+  );
 
-
-  if (!otherParticipantInfo) {
-     return (
-      <div className="p-4 border-b border-border/50 bg-card/80 backdrop-blur-lg flex items-center justify-between h-[73px] shadow-md">
-        <p className="font-semibold text-lg font-headline text-muted-foreground">Loading chat...</p>
-      </div>
-    );
-  }
-  
-  const isBlockedByCurrentUser = currentUserProfile.blockedUsers?.includes(otherParticipantUid || "");
+  const online = otherUserProfile ? isUserOnline(otherUserProfile.lastSeen) : false;
+  const presenceLabel = otherUserProfile?.lastSeen
+    ? formatLastSeen(otherUserProfile.lastSeen)
+    : otherParticipantInfo
+    ? `@${otherParticipantInfo.username}`
+    : '';
 
   const handleBlockToggle = async () => {
-    if (!otherParticipantUid || !currentUserProfile) return;
-
-    const userDocRef = doc(db, "users", currentUserProfile.uid);
+    if (!otherParticipantUid || !otherParticipantInfo) return;
+    const userDocRef = doc(db, 'users', currentUserProfile.uid);
 
     try {
       if (isBlockedByCurrentUser) {
         await updateDoc(userDocRef, {
-          blockedUsers: arrayRemove(otherParticipantUid)
+          blockedUsers: arrayRemove(otherParticipantUid),
         });
-        toast({ title: `${otherParticipantInfo.name} unblocked`, description: `You can now message ${otherParticipantInfo.name}.`});
+        toast({
+          title: `${otherParticipantInfo.name} unblocked`,
+          description: `You can message @${otherParticipantInfo.username} again.`,
+        });
       } else {
         await updateDoc(userDocRef, {
-          blockedUsers: arrayUnion(otherParticipantUid)
+          blockedUsers: arrayUnion(otherParticipantUid),
         });
-        toast({ title: `${otherParticipantInfo.name} blocked`, description: `You will no longer send or receive messages from ${otherParticipantInfo.name}.`, variant: "destructive" });
+        toast({
+          title: `${otherParticipantInfo.name} blocked`,
+          description: 'They can no longer send messages to you.',
+          variant: 'destructive',
+        });
       }
     } catch (error) {
-      console.error("Error toggling block status:", error);
-      toast({ title: "Error", description: "Could not update block status. Please try again.", variant: "destructive"});
+      console.error('Error toggling block status:', error);
+      toast({
+        title: 'Error',
+        description: 'Could not update block status.',
+        variant: 'destructive',
+      });
     }
   };
 
+  const displayName = otherUserProfile?.name || otherParticipantInfo?.name || 'Conversation';
+  const displayAvatar = otherUserProfile?.avatar || otherParticipantInfo?.avatar;
+  const displayUsername = otherUserProfile?.username || otherParticipantInfo?.username || '';
+
   return (
-    <div className="p-4 border-b border-border/50 bg-card/80 backdrop-blur-lg flex items-center justify-between shadow-md">
-      <div className="flex items-center">
-        <Avatar className="h-10 w-10 mr-3 border-2 border-primary/30">
-          <AvatarImage src={otherParticipantInfo.avatar || `https://placehold.co/40x40.png?text=${otherParticipantInfo.name.charAt(0)}`} alt={otherParticipantInfo.name} data-ai-hint="user avatar" />
-          <AvatarFallback>{otherParticipantInfo.name.charAt(0)}</AvatarFallback>
-        </Avatar>
-        <div>
-          <h2 className="font-semibold text-lg font-headline text-foreground">{otherParticipantInfo.name}</h2>
-          <div className="flex items-center">
-            {isTyping ? (
-                <p className="text-xs text-primary animate-pulse">typing...</p>
-            ) : (
-                <p className="text-xs text-muted-foreground">
-                @{otherParticipantInfo.username}
-                </p>
-            )}
-            {isBlockedByCurrentUser && (
-              <span className="ml-2 text-xs text-destructive-foreground bg-destructive px-1.5 py-0.5 rounded-sm flex items-center">
-                <ShieldAlert className="h-3 w-3 mr-1" /> Blocked
+    <header className="shrink-0 pt-safe border-b border-border/70 bg-card/85 backdrop-blur-xl z-10">
+      <div className="h-16 px-2 sm:px-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => router.push('/chat')}
+            className="md:hidden h-10 w-10 rounded-full shrink-0 text-muted-foreground hover:text-foreground active:scale-95"
+            aria-label="Back to chats"
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </Button>
+
+          <button
+            type="button"
+            onClick={onOpenInfo}
+            className="flex items-center gap-3 min-w-0 text-left rounded-xl py-1 px-1.5 -ml-1.5 hover:bg-secondary/70 transition-colors"
+          >
+            <UserAvatar
+              name={displayName}
+              avatar={displayAvatar}
+              seed={otherParticipantUid}
+              size="sm"
+              online={online && !isBlockedByCurrentUser}
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="font-semibold text-[15px] leading-tight truncate text-foreground">
+                  {displayName}
+                </h2>
+                {isBlockedByCurrentUser && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-destructive/15 text-destructive text-[10px] font-medium shrink-0">
+                    <ShieldAlert className="h-3 w-3" />
+                    Blocked
+                  </span>
+                )}
+              </div>
+              <p className="text-xs leading-tight mt-0.5 truncate">
+                {isTyping ? (
+                  <span className="text-primary font-medium animate-pulse">typing…</span>
+                ) : online && !isBlockedByCurrentUser ? (
+                  <span className="text-emerald-500 font-medium">{presenceLabel}</span>
+                ) : (
+                  <span className="text-muted-foreground">{presenceLabel || `@${displayUsername}`}</span>
+                )}
+              </p>
+            </div>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <Button
+            variant={searchOpen ? 'secondary' : 'ghost'}
+            size="icon"
+            onClick={onToggleSearch}
+            className="h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
+            aria-label="Search in conversation"
+            title="Search messages"
+          >
+            <Search className="h-[18px] w-[18px]" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onOpenInfo}
+            className="hidden sm:inline-flex h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
+            aria-label="Contact info"
+            title="Contact info"
+          >
+            <Info className="h-[18px] w-[18px]" />
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
+                aria-label="Conversation options"
+              >
+                <MoreVertical className="h-[18px] w-[18px]" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onSelect={onOpenInfo}>
+                <Info className="mr-2 h-4 w-4" />
+                <span>View profile</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onToggleSearch}>
+                <Search className="mr-2 h-4 w-4" />
+                <span>Search messages</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={handleBlockToggle}
+                className={
+                  isBlockedByCurrentUser
+                    ? 'text-emerald-500 focus:text-emerald-500'
+                    : 'text-destructive focus:text-destructive'
+                }
+              >
+                {isBlockedByCurrentUser ? (
+                  <UserCheck className="mr-2 h-4 w-4" />
+                ) : (
+                  <UserX className="mr-2 h-4 w-4" />
+                )}
+                <span>{isBlockedByCurrentUser ? 'Unblock user' : 'Block user'}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {/* In-chat Search Bar */}
+      {searchOpen && (
+        <div className="px-4 pb-3 pt-0.5 flex items-center gap-2 animate-fadeIn">
+          <div className="relative flex-1">
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+            <Input
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Search messages in this chat…"
+              className="h-10 md:h-9 pl-8 pr-20 text-base md:text-sm rounded-full bg-input border-border/70"
+            />
+            {searchQuery && (
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground tabular-nums">
+                {searchMatchCount} {searchMatchCount === 1 ? 'match' : 'matches'}
               </span>
             )}
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onToggleSearch}
+            className="h-8 w-8 rounded-full shrink-0"
+            aria-label="Close search"
+          >
+            <X className="h-4 w-4" />
+          </Button>
         </div>
-      </div>
-      <div className="flex items-center space-x-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-primary">
-              <MoreVertical className="h-5 w-5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="bg-popover/90 backdrop-blur-md border-border/50 shadow-xl">
-            <DropdownMenuItem 
-              onClick={handleBlockToggle} 
-              className={isBlockedByCurrentUser ? "text-green-400 focus:text-green-300 hover:!bg-green-500/20 focus:!bg-green-500/20" : "text-destructive focus:text-destructive-foreground hover:!bg-destructive/20 focus:!bg-destructive/20"}
-            >
-              {isBlockedByCurrentUser ? <UserCheck className="mr-2 h-4 w-4" /> : <UserX className="mr-2 h-4 w-4" />}
-              <span>{isBlockedByCurrentUser ? 'Unblock User' : 'Block User'}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
+      )}
+    </header>
   );
 }
-
-    

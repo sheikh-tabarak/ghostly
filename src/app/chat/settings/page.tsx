@@ -1,15 +1,14 @@
-
 "use client";
 
 import React, { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { BlockedUsersSettings } from '@/components/settings/BlockedUsers';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { UserCircle, ListChecks, Loader2, AlertTriangle, ShieldOff } from "lucide-react";
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
-
+import { UserCircle, ShieldOff, ChevronLeft, AlertTriangle } from 'lucide-react';
+import { GhostlyLoader } from '@/components/layout/GhostlyLoader';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function SettingsPage() {
   const { currentUser, userProfile, loading: authLoading, logout } = useAuth();
@@ -17,84 +16,80 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!authLoading && !currentUser) {
-      router.push('/login'); 
+      router.push('/login');
     }
   }, [currentUser, authLoading, router]);
-  
-  if (authLoading) { 
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-background">
-         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
-        <p className="text-lg text-primary">Loading settings...</p>
-      </div>
-    );
+
+  if (authLoading) {
+    return <GhostlyLoader size="md" label="Loading settings…" className="bg-background" />;
   }
 
   if (currentUser && !userProfile) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-6 text-center">
-        <AlertTriangle className="h-16 w-16 text-destructive mb-6" />
-        <h2 className="text-2xl font-headline font-semibold text-destructive mb-3">Profile Not Found</h2>
-        <p className="text-muted-foreground mb-6 max-w-md">
-          Your user profile could not be loaded. This might be due to a temporary issue or incomplete sign-up. Settings cannot be displayed.
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-background">
+        <AlertTriangle className="h-12 w-12 text-destructive mb-4" />
+        <h2 className="text-xl font-headline font-semibold mb-2">Profile not found</h2>
+        <p className="text-sm text-muted-foreground mb-6 max-w-sm">
+          We couldn’t load your profile. Try signing out and back in.
         </p>
-        <p className="text-sm text-muted-foreground mb-8">
-          Please try logging out and signing back in. If the problem persists, you might need to sign up again.
-        </p>
-         <Button 
-          onClick={async () => {
-            await logout();
-          }}
-          variant="destructive"
-          size="lg"
-        >
-          Log Out
+        <Button onClick={logout} variant="destructive" className="rounded-xl">
+          Log out
         </Button>
       </div>
     );
   }
-  
-  if (!userProfile && currentUser) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-background">
-         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
-        <p className="text-lg text-primary">Preparing settings...</p>
-      </div>
-    );
-  }
 
-  if (!userProfile) { 
-     router.push('/login'); 
-     return <div className="flex flex-col items-center justify-center min-h-screen bg-background"><Loader2 className="h-12 w-12 animate-spin text-primary"/></div>;
-  }
+  if (!userProfile) return null;
 
   return (
-      <div className="flex-1 flex flex-col bg-background min-h-0"> {/* Changed bg-muted/30 to bg-background */}
-        <header className="p-6 border-b border-border/50 bg-card/80 backdrop-blur-lg shadow-md">
-          <h1 className="font-headline text-3xl font-semibold text-gradient-primary-accent">Settings</h1>
-          <p className="text-muted-foreground">Manage your Ghostly account and preferences.</p>
-        </header>
-        
-        <main className="flex-1 p-6 overflow-y-auto">
-          <Tabs defaultValue="profile" className="w-full">
-            <TabsList className="grid w-full grid-cols-2 md:w-auto md:inline-flex mb-6 bg-muted/50 backdrop-blur-sm">
-              <TabsTrigger value="profile" className="font-medium data-[state=active]:bg-primary/80 data-[state=active]:text-primary-foreground">
-                <UserCircle className="mr-2 h-4 w-4" /> Profile
+    <div className="flex-1 flex flex-col h-full min-h-0 bg-background">
+      <header className="pt-safe shrink-0 border-b border-border/70 bg-card/85 backdrop-blur-xl">
+        <div className="h-16 px-3 sm:px-6 flex items-center gap-2.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => router.push('/chat')}
+            className="h-10 w-10 rounded-full text-muted-foreground hover:text-foreground active:scale-95"
+            aria-label="Back to chats"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </Button>
+          <div>
+            <h1 className="font-headline text-lg font-bold leading-tight">Settings</h1>
+            <p className="text-xs text-muted-foreground">Profile, preferences, and privacy</p>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-y-auto native-scroll px-4 sm:px-6 py-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-2xl mx-auto">
+          <Tabs defaultValue="profile" className="w-full space-y-6">
+            <TabsList className="grid w-full sm:w-auto sm:inline-grid grid-cols-2 p-1 rounded-xl bg-secondary/80 border border-border/60">
+              <TabsTrigger
+                value="profile"
+                className="rounded-lg text-sm font-medium data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              >
+                <UserCircle className="mr-2 h-4 w-4" />
+                Profile
               </TabsTrigger>
-              <TabsTrigger value="blocked-users" className="font-medium data-[state=active]:bg-primary/80 data-[state=active]:text-primary-foreground">
-                <ShieldOff className="mr-2 h-4 w-4" /> Blocked Users
+              <TabsTrigger
+                value="blocked-users"
+                className="rounded-lg text-sm font-medium data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              >
+                <ShieldOff className="mr-2 h-4 w-4" />
+                Blocked
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="profile" className="animate-fadeIn">
-              <ProfileSettings /> 
+
+            <TabsContent value="profile" className="animate-fadeIn m-0">
+              <ProfileSettings />
             </TabsContent>
-            <TabsContent value="blocked-users" className="animate-fadeIn">
+            <TabsContent value="blocked-users" className="animate-fadeIn m-0">
               <BlockedUsersSettings />
             </TabsContent>
           </Tabs>
-        </main>
+        </div>
       </div>
+    </div>
   );
 }
-
-    

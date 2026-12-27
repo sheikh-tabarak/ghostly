@@ -1,11 +1,14 @@
-
 "use client";
-import { SignUpForm } from "@/components/auth/SignUpForm";
-import Link from "next/link";
-import { ChevronLeft, Loader2, Ghost } from "lucide-react";
-import { useAuth } from "@/contexts/AuthContext";
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+
+import React, { useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ChevronLeft } from 'lucide-react';
+import { SignUpForm } from '@/components/auth/SignUpForm';
+import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { GhostlyLogo } from '@/components/layout/GhostlyLogo';
+import { GhostlyLoader } from '@/components/layout/GhostlyLoader';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function SignUpPage() {
   const { currentUser, loading } = useAuth();
@@ -13,32 +16,39 @@ export default function SignUpPage() {
 
   useEffect(() => {
     if (!loading && currentUser) {
-      router.push("/chat"); 
+      router.push('/chat');
     }
   }, [currentUser, loading, router]);
 
-  if (loading || currentUser) { 
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
+  if (loading || currentUser) {
+    return <GhostlyLoader fullScreen size="lg" label={currentUser ? 'Opening your chats…' : 'Loading Ghostly…'} />;
   }
+
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-background via-slate-900 to-background p-4 animate-fadeIn">
-      <Link href="/" className="absolute top-6 left-6 flex items-center text-sm text-primary hover:text-accent transition-colors">
-        <ChevronLeft className="w-4 h-4 mr-1" />
-        Back to Home
-      </Link>
-      <div className="text-center mb-8">
-        <Ghost className="w-16 h-16 text-primary mx-auto mb-4 animate-pulse" />
-         <h1 className="font-headline text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-primary via-accent to-primary">
-          Ghostly
-        </h1>
+    <div className="relative flex flex-col min-h-dvh bg-background overflow-hidden">
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
+        <div className="absolute inset-0 ambient-grid opacity-60" />
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[560px] h-[360px] rounded-full bg-violet-500/15 blur-[110px]" />
       </div>
-      <SignUpForm />
+
+      <header className="flex items-center justify-between px-4 sm:px-6 h-16">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ChevronLeft className="h-4 w-4" />
+          Back
+        </Link>
+        <ThemeToggle />
+      </header>
+
+      <main className="flex-1 flex flex-col items-center justify-center px-4 pb-12 animate-fadeIn">
+        <Link href="/" className="flex items-center gap-2.5 mb-7">
+          <GhostlyLogo size="lg" />
+          <span className="font-headline font-bold text-2xl tracking-tight">Ghostly</span>
+        </Link>
+        <SignUpForm />
+      </main>
     </div>
   );
 }
-
-    
