@@ -1,24 +1,5 @@
-import { cert, getApps as getAdminApps, initializeApp as initAdminApp, type App as AdminApp } from 'firebase-admin/app';
-import { getAuth as getAdminAuth } from 'firebase-admin/auth';
-import {
-  FieldValue as AdminFieldValue,
-  getFirestore as getAdminFirestore,
-  type Firestore as AdminFirestore,
-} from 'firebase-admin/firestore';
-import {
-  arrayRemove as clientArrayRemove,
-  collection as clientCollection,
-  collectionGroup as clientCollectionGroup,
-  deleteDoc as clientDeleteDoc,
-  doc as clientDoc,
-  getDoc as clientGetDoc,
-  getDocs as clientGetDocs,
-  serverTimestamp as clientServerTimestamp,
-  setDoc as clientSetDoc,
-  updateDoc as clientUpdateDoc,
-  type FieldValue as ClientFieldValue,
-} from 'firebase/firestore';
-import { db as clientDb } from './firebase';
+import type { App as AdminApp } from 'firebase-admin/app';
+import type { Firestore as AdminFirestore } from 'firebase-admin/firestore';
 
 export interface DbDoc {
   id: string;
@@ -31,85 +12,162 @@ export interface SubDbDoc {
   data: Record<string, unknown>;
 }
 
-let cachedAdminApp: AdminApp | null | undefined;
+interface ParsedServiceAccount {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
+}
+
+let cachedAdminApp: AdminApp | null = null;
 let cachedAdminDb: AdminFirestore | null = null;
 
-function getAdminAppInstance(): AdminApp | null {
-  if (cachedAdminApp !== undefined) return cachedAdminApp;
+function stripOuterQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
 
-  try {
-    const existing = getAdminApps();
-    if (existing.length > 0) {
-      cachedAdminApp = existing[0];
-      return cachedAdminApp;
-    }
+function normalizePrivateKey(rawKey: string): string {
+  return stripOuterQuotes(rawKey).replace(/\\n/g, '\n');
+}
 
-    const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
-    if (serviceAccountJson) {
-      const parsed = JSON.parse(serviceAccountJson) as {
-        project_id?: string;
-        client_email?: string;
-        private_key?: string;
-      };
-      if (parsed.project_id && parsed.client_email && parsed.private_key) {
-        cachedAdminApp = initAdminApp({
-          credential: cert({
-            projectId: parsed.project_id,
-            clientEmail: parsed.client_email,
-            privateKey: parsed.private_key.replace(/\\n/g, '\n'),
-          }),
-        });
-        return cachedAdminApp;
+function parseServiceAccountFromEnv(): ParsedServiceAccount {
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+
+  if (rawJson && rawJson.trim()) {
+    const trimmed = rawJson.trim();
+    const candidates = [trimmed, stripOuterQuotes(trimmed)];
+
+    // Handle double-escaped JSON strings sometimes created by env dashboards
+    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+      try {
+        const unwrapped = JSON.parse(trimmed);
+        if (typeof unwrapped === 'string') candidates.push(unwrapped);
+      } catch {
+        // Ignore unwrap failure and proceed to main parse
       }
     }
 
-    const projectId =
-      process.env.FIREBASE_PROJECT_ID?.trim() ||
-      process.env.NEXT_PUBLIC_FIREBASE_projectId?.trim();
-    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
-    const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
+    let lastParseError = 'Unknown parse error';
+    for (const candidate of candidates) {
+      try {
+        const parsed = JSON.parse(candidate) as {
+          project_id?: string;
+          client_email?: string;
+          private_key?: string;
+        };
 
-    if (projectId && clientEmail && privateKey) {
-      cachedAdminApp = initAdminApp({
-        credential: cert({ projectId, clientEmail, privateKey }),
-      });
-      return cachedAdminApp;
+        const missing: string[] = [];
+        if (!parsed.project_id) missing.push('project_id');
+        if (!parsed.client_email) missing.push('client_email');
+        if (!parsed.private_key) missing.push('private_key');
+
+        if (missing.length > 0) {
+          throw new Error(
+            `FIREBASE_SERVICE_ACCOUNT_KEY parsed as JSON but is missing required fields: ${missing.join(', ')}`
+          );
+        }
+
+        return {
+          projectId: parsed.project_id!,
+          clientEmail: parsed.client_email!,
+          privateKey: normalizePrivateKey(parsed.private_key!),
+        };
+      } catch (err) {
+        lastParseError = err instanceof Error ? err.message : String(err);
+      }
     }
-  } catch (err) {
-    console.error('Failed to initialize firebase-admin:', err);
+
+    throw new Error(
+      `Invalid FIREBASE_SERVICE_ACCOUNT_KEY format (envPresent=true, length=${trimmed.length}, parseError="${lastParseError}"). Provide raw minified JSON without wrapping quotes.`
+    );
   }
 
-  cachedAdminApp = null;
-  return null;
+  const projectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.NEXT_PUBLIC_FIREBASE_projectId ||
+    ''
+  ).trim();
+  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
+  const privateKeyRaw = process.env.FIREBASE_PRIVATE_KEY || '';
+
+  const missingVars: string[] = [];
+  if (!projectId) missingVars.push('FIREBASE_PROJECT_ID');
+  if (!clientEmail) missingVars.push('FIREBASE_CLIENT_EMAIL');
+  if (!privateKeyRaw.trim()) missingVars.push('FIREBASE_PRIVATE_KEY');
+
+  if (missingVars.length > 0) {
+    throw new Error(
+      `Firebase Admin credentials missing on server. Set FIREBASE_SERVICE_ACCOUNT_KEY or all of: ${missingVars.join(', ')}`
+    );
+  }
+
+  return {
+    projectId: stripOuterQuotes(projectId),
+    clientEmail: stripOuterQuotes(clientEmail),
+    privateKey: normalizePrivateKey(privateKeyRaw),
+  };
 }
 
-function getAdminFirestoreInstance(): AdminFirestore | null {
+/**
+ * Lazy-loads firebase-admin only at request time inside handlers
+ * so missing/malformed env vars never crash module import with HTML 500.
+ */
+async function getAdminApp(): Promise<AdminApp> {
+  if (cachedAdminApp) return cachedAdminApp;
+
+  const { cert, getApp, getApps, initializeApp } = await import('firebase-admin/app');
+
+  if (getApps().length > 0) {
+    cachedAdminApp = getApp();
+    return cachedAdminApp;
+  }
+
+  const sa = parseServiceAccountFromEnv();
+
+  cachedAdminApp = initializeApp({
+    credential: cert({
+      projectId: sa.projectId,
+      clientEmail: sa.clientEmail,
+      privateKey: sa.privateKey,
+    }),
+  });
+
+  return cachedAdminApp;
+}
+
+export async function getAdminDb(): Promise<AdminFirestore> {
   if (cachedAdminDb) return cachedAdminDb;
-  const app = getAdminAppInstance();
-  if (!app) return null;
-  cachedAdminDb = getAdminFirestore(app);
+  const app = await getAdminApp();
+  const { getFirestore } = await import('firebase-admin/firestore');
+  cachedAdminDb = getFirestore(app);
   return cachedAdminDb;
 }
 
-export function getAdminDbMode(): 'firebase-admin' | 'firebase-client' {
-  return getAdminFirestoreInstance() ? 'firebase-admin' : 'firebase-client';
+export function getAdminDbMode(): 'firebase-admin' | 'unconfigured' {
+  const hasJson = !!process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
+  const hasSplit =
+    !!(process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_projectId)?.trim() &&
+    !!process.env.FIREBASE_CLIENT_EMAIL?.trim() &&
+    !!process.env.FIREBASE_PRIVATE_KEY?.trim();
+  return hasJson || hasSplit ? 'firebase-admin' : 'unconfigured';
 }
 
 export function formatDbErrorMessage(error: unknown): string {
-  const msg = error instanceof Error ? error.message : String(error || 'Database error');
-  if (msg.toLowerCase().includes('missing or insufficient permissions') || msg.toLowerCase().includes('permission_denied')) {
-    return 'Firestore Security Rules denied unauthenticated server access. Add FIREBASE_SERVICE_ACCOUNT_KEY (or FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY) to Ghostly env vars so firebase-admin can access Firestore.';
+  if (error instanceof Error) {
+    return error.message;
   }
-  return msg;
+  return String(error || 'Unknown database error');
 }
 
 export async function listCollection(name: string): Promise<DbDoc[]> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const snap = await adminDb.collection(name).get();
-    return snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
-  }
-  const snap = await clientGetDocs(clientCollection(clientDb, name));
+  const db = await getAdminDb();
+  const snap = await db.collection(name).get();
   return snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
 }
 
@@ -118,30 +176,14 @@ export async function listSubcollection(
   parentId: string,
   subName: string
 ): Promise<DbDoc[]> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const snap = await adminDb
-      .collection(parentCollection)
-      .doc(parentId)
-      .collection(subName)
-      .get();
-    return snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
-  }
-  const snap = await clientGetDocs(clientCollection(clientDb, parentCollection, parentId, subName));
+  const db = await getAdminDb();
+  const snap = await db.collection(parentCollection).doc(parentId).collection(subName).get();
   return snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
 }
 
 export async function listCollectionGroup(subName: string): Promise<SubDbDoc[]> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const snap = await adminDb.collectionGroup(subName).get();
-    return snap.docs.map((d) => ({
-      id: d.id,
-      parentId: d.ref.parent.parent?.id || '',
-      data: d.data() as Record<string, unknown>,
-    }));
-  }
-  const snap = await clientGetDocs(clientCollectionGroup(clientDb, subName));
+  const db = await getAdminDb();
+  const snap = await db.collectionGroup(subName).get();
   return snap.docs.map((d) => ({
     id: d.id,
     parentId: d.ref.parent.parent?.id || '',
@@ -150,13 +192,9 @@ export async function listCollectionGroup(subName: string): Promise<SubDbDoc[]> 
 }
 
 export async function getDocument(col: string, id: string): Promise<DbDoc | null> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const snap = await adminDb.collection(col).doc(id).get();
-    return snap.exists ? { id: snap.id, data: snap.data() as Record<string, unknown> } : null;
-  }
-  const snap = await clientGetDoc(clientDoc(clientDb, col, id));
-  return snap.exists() ? { id: snap.id, data: snap.data() as Record<string, unknown> } : null;
+  const db = await getAdminDb();
+  const snap = await db.collection(col).doc(id).get();
+  return snap.exists ? { id: snap.id, data: snap.data() as Record<string, unknown> } : null;
 }
 
 export async function getSubDocument(
@@ -165,18 +203,14 @@ export async function getSubDocument(
   subName: string,
   docId: string
 ): Promise<DbDoc | null> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const snap = await adminDb
-      .collection(parentCollection)
-      .doc(parentId)
-      .collection(subName)
-      .doc(docId)
-      .get();
-    return snap.exists ? { id: snap.id, data: snap.data() as Record<string, unknown> } : null;
-  }
-  const snap = await clientGetDoc(clientDoc(clientDb, parentCollection, parentId, subName, docId));
-  return snap.exists() ? { id: snap.id, data: snap.data() as Record<string, unknown> } : null;
+  const db = await getAdminDb();
+  const snap = await db
+    .collection(parentCollection)
+    .doc(parentId)
+    .collection(subName)
+    .doc(docId)
+    .get();
+  return snap.exists ? { id: snap.id, data: snap.data() as Record<string, unknown> } : null;
 }
 
 export async function setDocument(
@@ -185,32 +219,19 @@ export async function setDocument(
   data: Record<string, unknown>,
   touchTimestamps = true
 ): Promise<void> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const payload = touchTimestamps
-      ? {
-          ...data,
-          createdAt: data.createdAt ?? AdminFieldValue.serverTimestamp(),
-          updatedAt: AdminFieldValue.serverTimestamp(),
-          ...(data.lastMessageTimestamp === '__NOW__'
-            ? { lastMessageTimestamp: AdminFieldValue.serverTimestamp() }
-            : {}),
-        }
-      : data;
-    await adminDb.collection(col).doc(id).set(payload);
-    return;
-  }
+  const db = await getAdminDb();
+  const { FieldValue } = await import('firebase-admin/firestore');
   const payload = touchTimestamps
     ? {
         ...data,
-        createdAt: data.createdAt ?? clientServerTimestamp(),
-        updatedAt: clientServerTimestamp(),
+        createdAt: data.createdAt ?? FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
         ...(data.lastMessageTimestamp === '__NOW__'
-          ? { lastMessageTimestamp: clientServerTimestamp() }
+          ? { lastMessageTimestamp: FieldValue.serverTimestamp() }
           : {}),
       }
     : data;
-  await clientSetDoc(clientDoc(clientDb, col, id), payload);
+  await db.collection(col).doc(id).set(payload);
 }
 
 export async function updateDocument(
@@ -219,22 +240,12 @@ export async function updateDocument(
   updates: Record<string, unknown>,
   touchUpdatedAt = true
 ): Promise<void> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const payload = touchUpdatedAt
-      ? { ...updates, updatedAt: AdminFieldValue.serverTimestamp() }
-      : updates;
-    await adminDb.collection(col).doc(id).update(payload);
-    return;
-  }
-  const payload: Record<string, ClientFieldValue | string | number | boolean | null | undefined> = {};
-  for (const [k, v] of Object.entries(updates)) {
-    payload[k] = v as ClientFieldValue | string | number | boolean | null | undefined;
-  }
-  if (touchUpdatedAt) {
-    payload.updatedAt = clientServerTimestamp();
-  }
-  await clientUpdateDoc(clientDoc(clientDb, col, id), payload);
+  const db = await getAdminDb();
+  const { FieldValue } = await import('firebase-admin/firestore');
+  const payload = touchUpdatedAt
+    ? { ...updates, updatedAt: FieldValue.serverTimestamp() }
+    : updates;
+  await db.collection(col).doc(id).update(payload);
 }
 
 export async function updateSubDocument(
@@ -244,33 +255,18 @@ export async function updateSubDocument(
   docId: string,
   updates: Record<string, unknown>
 ): Promise<void> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    await adminDb
-      .collection(parentCollection)
-      .doc(parentId)
-      .collection(subName)
-      .doc(docId)
-      .update(updates);
-    return;
-  }
-  const payload: Record<string, ClientFieldValue | string | number | boolean | null | undefined> = {};
-  for (const [k, v] of Object.entries(updates)) {
-    payload[k] = v as ClientFieldValue | string | number | boolean | null | undefined;
-  }
-  await clientUpdateDoc(
-    clientDoc(clientDb, parentCollection, parentId, subName, docId),
-    payload
-  );
+  const db = await getAdminDb();
+  await db
+    .collection(parentCollection)
+    .doc(parentId)
+    .collection(subName)
+    .doc(docId)
+    .update(updates);
 }
 
 export async function deleteDocument(col: string, id: string): Promise<void> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    await adminDb.collection(col).doc(id).delete();
-    return;
-  }
-  await clientDeleteDoc(clientDoc(clientDb, col, id));
+  const db = await getAdminDb();
+  await db.collection(col).doc(id).delete();
 }
 
 export async function deleteSubDocument(
@@ -279,17 +275,13 @@ export async function deleteSubDocument(
   subName: string,
   docId: string
 ): Promise<void> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    await adminDb
-      .collection(parentCollection)
-      .doc(parentId)
-      .collection(subName)
-      .doc(docId)
-      .delete();
-    return;
-  }
-  await clientDeleteDoc(clientDoc(clientDb, parentCollection, parentId, subName, docId));
+  const db = await getAdminDb();
+  await db
+    .collection(parentCollection)
+    .doc(parentId)
+    .collection(subName)
+    .doc(docId)
+    .delete();
 }
 
 export async function deleteSubcollection(
@@ -297,18 +289,9 @@ export async function deleteSubcollection(
   parentId: string,
   subName: string
 ): Promise<number> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    const snap = await adminDb
-      .collection(parentCollection)
-      .doc(parentId)
-      .collection(subName)
-      .get();
-    await Promise.all(snap.docs.map((d) => d.ref.delete()));
-    return snap.size;
-  }
-  const snap = await clientGetDocs(clientCollection(clientDb, parentCollection, parentId, subName));
-  await Promise.all(snap.docs.map((d) => clientDeleteDoc(d.ref)));
+  const db = await getAdminDb();
+  const snap = await db.collection(parentCollection).doc(parentId).collection(subName).get();
+  await Promise.all(snap.docs.map((d) => d.ref.delete()));
   return snap.size;
 }
 
@@ -318,28 +301,22 @@ export async function removeArrayElement(
   field: string,
   value: string
 ): Promise<void> {
-  const adminDb = getAdminFirestoreInstance();
-  if (adminDb) {
-    await adminDb
-      .collection(col)
-      .doc(id)
-      .update({
-        [field]: AdminFieldValue.arrayRemove(value),
-        updatedAt: AdminFieldValue.serverTimestamp(),
-      });
-    return;
-  }
-  await clientUpdateDoc(clientDoc(clientDb, col, id), {
-    [field]: clientArrayRemove(value),
-    updatedAt: clientServerTimestamp(),
-  });
+  const db = await getAdminDb();
+  const { FieldValue } = await import('firebase-admin/firestore');
+  await db
+    .collection(col)
+    .doc(id)
+    .update({
+      [field]: FieldValue.arrayRemove(value),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
 }
 
 export async function tryDeleteAuthUser(uid: string): Promise<boolean> {
-  const app = getAdminAppInstance();
-  if (!app) return false;
   try {
-    await getAdminAuth(app).deleteUser(uid);
+    const app = await getAdminApp();
+    const { getAuth } = await import('firebase-admin/auth');
+    await getAuth(app).deleteUser(uid);
     return true;
   } catch {
     return false;

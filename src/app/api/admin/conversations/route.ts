@@ -16,10 +16,10 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
-  const unauthorized = requireAdminAuth(request);
-  if (unauthorized) return unauthorized;
-
   try {
+    const unauthorized = requireAdminAuth(request);
+    if (unauthorized) return unauthorized;
+
     const { searchParams } = new URL(request.url);
     const { search, status, sortBy, sortOrder, page, limit } = parseListQuery(searchParams);
 

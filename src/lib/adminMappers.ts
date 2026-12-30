@@ -1,5 +1,3 @@
-import { Timestamp } from 'firebase/firestore';
-
 export const PLATFORM_ID = 'ghostly';
 
 export type AdminUserStatus = 'Active' | 'Pending Approval' | 'Rejected' | 'Suspended';
@@ -46,7 +44,6 @@ export function isValidFirestoreId(id: string | undefined | null): id is string 
 
 export function timestampToDate(value: unknown): Date | null {
   if (!value) return null;
-  if (value instanceof Timestamp) return value.toDate();
   if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
   if (typeof value === 'string' || typeof value === 'number') {
     const d = new Date(value);

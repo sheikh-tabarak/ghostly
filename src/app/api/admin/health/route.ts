@@ -16,13 +16,13 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
-  const unauthorized = requireAdminAuth(request);
-  if (unauthorized) return unauthorized;
-
-  const liveUrl = getGhostlyLiveUrl();
-  const dbMode = getAdminDbMode();
-
   try {
+    const unauthorized = requireAdminAuth(request);
+    if (unauthorized) return unauthorized;
+
+    const liveUrl = getGhostlyLiveUrl();
+    const dbMode = getAdminDbMode();
+
     const [users, chats] = await Promise.all([
       listCollection('users'),
       listCollection('chats'),

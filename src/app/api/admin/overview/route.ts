@@ -22,10 +22,10 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
-  const unauthorized = requireAdminAuth(request);
-  if (unauthorized) return unauthorized;
-
   try {
+    const unauthorized = requireAdminAuth(request);
+    if (unauthorized) return unauthorized;
+
     const { searchParams } = new URL(request.url);
     const range = (searchParams.get('range') || '14d').toLowerCase();
     const dailyDays = range === '7d' ? 7 : range === '30d' ? 30 : 14;
