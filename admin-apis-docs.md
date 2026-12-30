@@ -1,210 +1,133 @@
-# Ghostly — Devinsol Admin Integration API Docs
+# Ghostly — Devinsol Admin Integration API Docs (v2 Schema-Driven)
 
-Standardized REST API endpoints exposed under `/api/admin/*` for integration with the **Devinsol Admin Portal** via server-side proxy (`/api/admin-proxy/ghostly/[...path]`).
+Purpose-built Admin REST APIs for **Ghostly** (anonymous real-time chat), designed to drive **Devinsol Admin** (`t:/Bussiness/devinsol/products/admin`) via the secure server-side proxy (`/api/admin-proxy/ghostly/[...path]`).
 
 ---
 
-## 1. Environment Variables
+## 1. Discovered Database Schema Inventory
 
-Set these **server-only** variables in `.env.local` (and in Vercel Project Settings for production):
+Ghostly uses **Firebase Firestore** (Firebase Auth stores passwords separately; no password hashes exist in Firestore):
+
+| Collection / Path | Key Safe Fields | Relationships | Admin Purpose |
+| :--- | :--- | :--- | :--- |
+| `users/{uid}` | `uid`, `name`, `username`, `usernameLower?`, `email` (synthetic `<username>@ghostly.app`), `avatar?`, `statusMessage?`, `blockedUsers: string[]`, `createdAt`, `lastSeen?`, `status?`, `role?`, `suspensionReason?` | Referenced by `chats.participants[]` & `messages.senderId` | View presence (online/offline), suspend/unsuspend, edit, delete |
+| `chats/{chatId}` | `participants: string[]`, `participantInfo`, `typingStatus`, `lastMessageText`, `lastMessageTimestamp`, `lastMessageSenderId`, `createdAt`, `updatedAt`, `status?`, `title?`, `rejectionReason?` | ID = sorted `${uid1}_${uid2}`; parent of `messages` | Moderation queue (approve/flag/reject), inspect details, cascade delete |
+| `chats/{chatId}/messages/{messageId}` | `senderId`, `senderName`, `text`, `timestamp`, `status` (`sent \| read`), `reactions?`, `replyTo?`, `edited?`, `deleted?` | Subcollection under `chats/{chatId}` (`collectionGroup('messages')`) | Cross-chat content moderation, soft-delete/restore, permanent delete |
+| `blocks` *(derived view)* | `id` (`${blockerUid}__${blockedUid}`), `blockerId`, `blockerName`, `blockerUsername`, `blockedId`, `blockedName`, `blockedUsername` | Derived from `users/{uid}.blockedUsers[]` | Inspect active block edges & remove blocks |
+
+**Not present in Ghostly:** No `subscriptions`, `companies`/`tenants`, `payments`, `invoices`, `pageviews`, or `analytics` collections.
+
+---
+
+## 2. Environment Variables (Server-Only)
+
+Configure these in `.env.local` locally and in **Vercel Project Settings → Environment Variables** in production:
 
 | Variable | Required | Description |
 | :--- | :---: | :--- |
-| `ADMIN_API_SECRET_KEY` | Yes | HS256 signing secret (64-char hex). |
-| `ADMIN_JWT_TOKEN` | Yes | Pre-signed long-lived HS256 JWT (`role: "admin"`, `platform: "ghostly"`, `iss: "ghostly-admin-api"`). |
-| `NEXT_PUBLIC_APP_URL` | Optional | Public URL returned in `health.liveUrl` (defaults to `VERCEL_PROJECT_PRODUCTION_URL` or `http://localhost:9002`). |
+| `ADMIN_API_SECRET_KEY` | Yes | 64-char hex HS256 signing secret |
+| `ADMIN_JWT_TOKEN` | Yes | Signed 10-year HS256 JWT (`role: "admin"`, `platform: "ghostly"`, `iss: "ghostly-admin-api"`) |
+| `NEXT_PUBLIC_APP_URL` | Recommended | Live production URL returned by `/health` and `/manifest` (falls back to `VERCEL_PROJECT_PRODUCTION_URL`, then `http://localhost:9002`) |
+| `FIREBASE_SERVICE_ACCOUNT_KEY` | Recommended | Full Firebase Service Account JSON string (bypasses Firestore Security Rules via `firebase-admin`) |
+| `FIREBASE_PROJECT_ID` / `FIREBASE_CLIENT_EMAIL` / `FIREBASE_PRIVATE_KEY` | Alternative | Individual service account fields instead of `FIREBASE_SERVICE_ACCOUNT_KEY` |
 
-> Never add `NEXT_PUBLIC_` to `ADMIN_API_SECRET_KEY` or `ADMIN_JWT_TOKEN`.
->
-> **Firestore Rules Note:** The current `/api/admin/*` handlers reuse the existing `firebase` Web SDK (`src/lib/firebase.ts`). Live testing returned `"Missing or insufficient permissions."` from Firestore because your Security Rules restrict unauthenticated server access (recommended). To enable full live admin reads/writes against locked Firestore rules, install `firebase-admin` and configure a Firebase Service Account (`FIREBASE_SERVICE_ACCOUNT_KEY` or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` + `FIREBASE_PROJECT_ID`) in `.env.local` and Vercel.
-
----
-
-## 2. Authentication & CORS
-
-### Bearer JWT Authentication
-Every `/api/admin/*` route requires:
-
-```http
-Authorization: Bearer <ADMIN_JWT_TOKEN>
-```
-
-Tokens are verified with:
-1. Timing-safe exact comparison against `ADMIN_JWT_TOKEN`, or
-2. HS256 signature + expiration + `role === "admin"` check using `ADMIN_API_SECRET_KEY`.
-
-Missing, invalid, or expired tokens return **`401 Unauthorized`**:
-
-```json
-{ "error": "Unauthorized: Invalid or missing Bearer token" }
-```
-
-### CORS
-All routes support `OPTIONS` preflight returning **`204 No Content`** with:
-- `Access-Control-Allow-Origin: *`
-- `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`
-- `Access-Control-Allow-Headers: Content-Type, Authorization`
-
-### Error Format
-All errors return JSON with appropriate HTTP status codes (`400`, `401`, `404`, `500`):
-
-```json
-{ "error": "Human-readable error", "message": "Optional detail" }
-```
+> Never add `NEXT_PUBLIC_` to secrets, tokens, or Firebase Admin credentials.
 
 ---
 
-## 3. Endpoint Reference
+## 3. Authentication & CORS
 
+- **Header:** `Authorization: Bearer <ADMIN_JWT_TOKEN>`
+- Verified timing-safely against `ADMIN_JWT_TOKEN`, or via HS256 signature + expiration + `role === "admin"` using `ADMIN_API_SECRET_KEY`.
+- Unauthorized response (`401`): `{ "error": "Unauthorized: Invalid or missing Bearer token" }`.
+- **CORS:** Every route handles `OPTIONS` returning `204 No Content` with `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, Authorization`.
+
+---
+
+## 4. Complete Endpoint Reference
+
+### Core Portal Endpoints
 | Method | Endpoint | Description | Query Params |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/admin/health` | System health & real-time Firestore telemetry | — |
-| `GET` | `/api/admin/users` | List Ghostly users | `search` / `q`, `status`, `page`, `limit` |
-| `GET` | `/api/admin/users/:id` | Get a single user profile | — |
-| `PATCH` | `/api/admin/users/:id` | Update user status / profile fields | — |
-| `DELETE` | `/api/admin/users/:id` | Delete a user profile doc from Firestore | — |
-| `GET` | `/api/admin/items` | List conversations (`chats`) | `search` / `q`, `status`, `category`, `page`, `limit` |
-| `POST` | `/api/admin/items` | Create a direct conversation between 2 user IDs | — |
-| `GET` | `/api/admin/items/claims` | Returns `[]` (not applicable to Ghostly) | — |
-| `GET` | `/api/admin/items/:id` | Get a conversation + `messageCount` | — |
-| `PATCH` | `/api/admin/items/:id` | Update conversation moderation status / title | — |
-| `DELETE` | `/api/admin/items/:id` | Delete a conversation & all its messages | — |
-| `POST` | `/api/admin/items/:id/approve` | Set conversation status to `"Approved"` | — |
-| `POST` | `/api/admin/items/:id/reject` | Set conversation status to `"Rejected"` | — |
+| `GET` | `/api/admin/health` | Heartbeat, `dbConnected`, `dbMode` (`firebase-admin` / `firebase-client`), headline metrics | — |
+| `GET` | `/api/admin/manifest` | Machine-readable UI blueprint (`navigation`, `kpis`, `charts`, `resources`) | — |
+| `GET` | `/api/admin/overview` | KPIs, real DB-aggregated `daily`/`monthly` charts, `traffic`, `recentActivity`, `pendingQueues` | `range` (`7d \| 14d \| 30d \| 6m \| 12m`) |
 
-### Not Applicable in Ghostly
-- **`/api/admin/subscriptions`** — Ghostly is a free anonymous chat app with no subscription/billing collections.
-- **`/api/admin/companies`** — Ghostly has no organizations, tenants, or B2B API key collections.
-- **`/api/admin/items/claims`** — Implemented as a stub returning `[]`.
+### Users (`users`)
+| Method | Endpoint | Description | Params / Body |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/admin/users` | Paginated `{ items, pagination, counts }` | `search`/`q`, `status`, `online`, `sortBy`, `sortOrder`, `page`, `limit` |
+| `GET` | `/api/admin/users/:id` | Profile + `conversationCount`, `messageCount`, `recentConversations` | — |
+| `PATCH` | `/api/admin/users/:id` | Update `status`, `name`, `role`, `statusMessage`, `suspensionReason` | JSON body |
+| `DELETE` | `/api/admin/users/:id` | Delete Firestore profile (+ Firebase Auth user when `firebase-admin` active) | — |
+| `POST` | `/api/admin/users/:id/suspend` | Set `status: "Suspended"` | `{ reason?: string }` |
+| `POST` | `/api/admin/users/:id/unsuspend` | Restore `status: "Active"` | `{}` |
 
----
+### Conversations (`chats`)
+| Method | Endpoint | Description | Params / Body |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/admin/conversations` | Paginated `{ items, pagination, counts }` | `search`/`q`, `status`, `sortBy`, `sortOrder`, `page`, `limit` |
+| `POST` | `/api/admin/conversations` | Create 1-to-1 chat between 2 UIDs | `{ participants: [uid1, uid2], title?: string }` |
+| `GET` | `/api/admin/conversations/:id` | Conversation detail + `messageCount` + `recentMessages` (latest 25) | — |
+| `PATCH` | `/api/admin/conversations/:id` | Update `status`, `title`, `reason` | JSON body |
+| `DELETE` | `/api/admin/conversations/:id` | Cascade-delete messages + conversation doc | — |
+| `POST` | `/api/admin/conversations/:id/approve` | Set `status: "Approved"` | `{}` |
+| `POST` | `/api/admin/conversations/:id/reject` | Flag/reject (`status: "Rejected"`) | `{ reason?: string }` |
 
-## 4. Schemas & Examples
+### Messages (`chats/{chatId}/messages`)
+Composite ID format: `<chatId>__<messageId>`.
 
-### `GET /api/admin/health`
-Response (`200 OK`):
-```json
-{
-  "appName": "Ghostly",
-  "status": "healthy",
-  "liveUrl": "http://localhost:9002",
-  "dbConnected": true,
-  "metrics": {
-    "totalUsers": 12,
-    "onlineUsers": 2,
-    "activeSubscriptions": 0,
-    "pendingApprovals": 0,
-    "totalBusinesses": 0,
-    "totalItems": 8,
-    "suspendedUsers": 0,
-    "flaggedConversations": 0,
-    "blockedRelationships": 1
-  },
-  "timestamp": "2026-12-30T12:48:00.000Z"
-}
-```
+| Method | Endpoint | Description | Params / Body |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/admin/messages` | Paginated cross-chat feed `{ items, pagination, counts }` | `search`/`q`, `chatId`, `senderId`, `status` (`Active \| Edited \| Deleted`), `sortBy`, `sortOrder`, `page`, `limit` |
+| `GET` | `/api/admin/messages/:id` | Single message detail | — |
+| `PATCH` | `/api/admin/messages/:id` | Edit message `text` or toggle `deleted` | `{ text?: string, deleted?: boolean }` |
+| `DELETE` | `/api/admin/messages/:id` | Soft-delete message (`?hard=true` permanently deletes) | `?hard=true` |
+| `POST` | `/api/admin/messages/:id/restore` | Restore soft-deleted message | `{}` |
 
-### `GET /api/admin/users`
-Response (`200 OK`):
-```json
-[
-  {
-    "id": "uid_abc123",
-    "platformId": "ghostly",
-    "name": "Alex Rivera",
-    "email": "alex_r@ghostly.app",
-    "role": "Free User",
-    "companyName": "@alex_r",
-    "status": "Active",
-    "registeredDate": "2026-12-28",
-    "lastLogin": "Active now",
-    "username": "alex_r",
-    "statusMessage": "Hey there! I am using Ghostly.",
-    "blockedCount": 0
-  }
-]
-```
+### Blocked Pairs (derived from `users.blockedUsers[]`)
+Composite ID format: `<blockerUid>__<blockedUid>`.
 
-### `PATCH /api/admin/users/:id`
-Request body:
-```json
-{ "status": "Suspended" }
-```
-Allowed `status` values: `"Active" | "Pending Approval" | "Rejected" | "Suspended"`.
-Optional updatable fields: `name`, `email`, `role` (`"Admin" | "Manager" | "Member" | "Free User"`), `statusMessage`.
+| Method | Endpoint | Description | Params |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/admin/blocks` | Paginated list of active block pairs `{ items, pagination, counts }` | `search`/`q`, `sortBy`, `sortOrder`, `page`, `limit` |
+| `DELETE` | `/api/admin/blocks/:id` | Remove block relationship via `arrayRemove` | — |
 
-### `DELETE /api/admin/users/:id`
-Response (`200 OK`):
-```json
-{
-  "message": "User deleted successfully",
-  "id": "uid_abc123"
-}
-```
-
-> Note: Deleting a user removes their Firestore `users/{id}` profile document. Removing the corresponding Firebase Auth account requires Firebase Admin SDK credentials if configured later.
-
-### `GET /api/admin/items` (Conversations)
-Response (`200 OK`):
-```json
-[
-  {
-    "id": "uidA_uidB",
-    "platformId": "ghostly",
-    "title": "Alex Rivera (@alex_r) ↔ Maya Lin (@maya_lin)",
-    "name": "Alex Rivera (@alex_r) ↔ Maya Lin (@maya_lin)",
-    "code": "UIDA_UIDB",
-    "category": "conversation",
-    "description": "Latest message preview text",
-    "link": "/chat/uidA_uidB",
-    "status": "Approved",
-    "companyName": "alex_r, maya_lin",
-    "createdAt": "2026-12-28T02:30:00.000Z",
-    "updatedAt": "2026-12-28T02:45:00.000Z",
-    "participants": ["uidA", "uidB"]
-  }
-]
-```
-
-### `POST /api/admin/items/:id/reject`
-Request body (optional):
-```json
-{ "reason": "Spam or policy violation" }
-```
+### Backward-Compatibility Aliases
+- `/api/admin/items` & `/api/admin/items/*` re-export the `/api/admin/conversations/*` handlers.
+- `/api/admin/items/claims` returns `[]`.
 
 ---
 
-## 5. Quick `curl` & `fetch` Examples
+## 5. Quick `curl` Examples
 
 ```bash
 # Health check
 curl -H "Authorization: Bearer <ADMIN_JWT_TOKEN>" \
-  http://localhost:9002/api/admin/health
+  https://<your-ghostly-domain>/api/admin/health
 
-# Search users
+# Platform manifest (drives Devinsol Admin UI)
 curl -H "Authorization: Bearer <ADMIN_JWT_TOKEN>" \
-  "http://localhost:9002/api/admin/users?search=alex&status=Active"
+  https://<your-ghostly-domain>/api/admin/manifest
+
+# Overview with real 30-day charts
+curl -H "Authorization: Bearer <ADMIN_JWT_TOKEN>" \
+  "https://<your-ghostly-domain>/api/admin/overview?range=30d"
 
 # Suspend a user
-curl -X PATCH \
-  -H "Authorization: Bearer <ADMIN_JWT_TOKEN>" \
-  -H "Content-Type: application/json" \
-  -d '{"status":"Suspended"}' \
-  http://localhost:9002/api/admin/users/<USER_ID>
-
-# Reject / flag a conversation
 curl -X POST \
   -H "Authorization: Bearer <ADMIN_JWT_TOKEN>" \
   -H "Content-Type: application/json" \
-  -d '{"reason":"Reported spam"}' \
-  http://localhost:9002/api/admin/items/<CHAT_ID>/reject
+  -d '{"reason":"Abuse report"}' \
+  https://<your-ghostly-domain>/api/admin/users/<UID>/suspend
 ```
 
-```ts
-const res = await fetch('http://localhost:9002/api/admin/health', {
-  headers: {
-    Authorization: `Bearer ${process.env.GHOSTLY_ADMIN_JWT_TOKEN}`,
-  },
-});
-const data = await res.json();
-```
+---
+
+## 6. Deployment Checklist
+
+1. Add `ADMIN_API_SECRET_KEY` and `ADMIN_JWT_TOKEN` to Vercel Environment Variables.
+2. Add `FIREBASE_SERVICE_ACCOUNT_KEY` (JSON) — or `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` — so `firebase-admin` bypasses Firestore client Security Rules (`health.dbMode` will switch from `"firebase-client"` to `"firebase-admin"`).
+3. Add `NEXT_PUBLIC_APP_URL` set to your real production URL (e.g. `https://your-ghostly-app.vercel.app`).
+4. Push & redeploy Ghostly on Vercel.
+5. In Devinsol Admin (`admin/.env.local`), point `NEXT_PUBLIC_GHOSTLY_PLATFORM_URL` and `NEXT_PUBLIC_GHOSTLY_API_BASE_URL` at your **live production URL** (not `localhost:9002`), restart Devinsol Admin, and ensure `Mock Mode` is switched off.

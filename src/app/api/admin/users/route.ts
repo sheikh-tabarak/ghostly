@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 import { adminError, adminJson, adminOptions, requireAdminAuth } from '@/lib/adminAuth';
-import { mapUserToAdmin } from '@/lib/adminMappers';
+import { formatDbErrorMessage, listCollection } from '@/lib/adminDb';
+import { mapUserToAdmin, parseListQuery, sortAndPaginate } from '@/lib/adminMappers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,19 +16,25 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const search = (searchParams.get('search') || searchParams.get('q') || '').trim().toLowerCase();
-    const statusFilter = (searchParams.get('status') || '').trim().toLowerCase();
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
-    const rawLimit = parseInt(searchParams.get('limit') || '100', 10);
-    const limit = Math.min(500, Math.max(1, isNaN(rawLimit) ? 100 : rawLimit));
+    const { search, status, sortBy, sortOrder, page, limit } = parseListQuery(searchParams);
+    const onlineFilter = (searchParams.get('online') || '').trim().toLowerCase();
 
-    const snap = await getDocs(collection(db, 'users'));
-    let users = snap.docs.map((docSnap) =>
-      mapUserToAdmin(docSnap.id, docSnap.data() as Record<string, unknown>)
-    );
+    const docs = await listCollection('users');
+    const allUsers = docs.map((d) => mapUserToAdmin(d.id, d.data));
+
+    const counts = {
+      all: allUsers.length,
+      active: allUsers.filter((u) => u.status === 'Active').length,
+      suspended: allUsers.filter((u) => u.status === 'Suspended').length,
+      pending: allUsers.filter((u) => u.status === 'Pending Approval').length,
+      rejected: allUsers.filter((u) => u.status === 'Rejected').length,
+      online: allUsers.filter((u) => u.online).length,
+    };
+
+    let filtered = allUsers;
 
     if (search) {
-      users = users.filter(
+      filtered = filtered.filter(
         (u) =>
           u.name.toLowerCase().includes(search) ||
           u.username.toLowerCase().includes(search) ||
@@ -38,20 +43,30 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (statusFilter && statusFilter !== 'all') {
-      users = users.filter((u) => u.status.toLowerCase() === statusFilter);
+    if (status && status !== 'all') {
+      filtered = filtered.filter((u) => u.status.toLowerCase() === status);
     }
 
-    users.sort((a, b) => (b.registeredDate || '').localeCompare(a.registeredDate || ''));
+    if (onlineFilter === 'true' || onlineFilter === 'false') {
+      const wantOnline = onlineFilter === 'true';
+      filtered = filtered.filter((u) => u.online === wantOnline);
+    }
 
-    const start = (page - 1) * limit;
-    return adminJson(users.slice(start, start + limit));
+    const result = sortAndPaginate(
+      filtered as unknown as Record<string, unknown>[],
+      page,
+      limit,
+      sortBy,
+      sortOrder,
+      'createdAt'
+    );
+
+    return adminJson({
+      ...result,
+      counts,
+    });
   } catch (error) {
     console.error('Admin GET /users error:', error);
-    return adminError(
-      'Failed to fetch users',
-      500,
-      error instanceof Error ? error.message : 'Unexpected Firestore error.'
-    );
+    return adminError('Failed to fetch users', 500, formatDbErrorMessage(error));
   }
 }

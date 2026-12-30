@@ -1,8 +1,12 @@
 import { NextRequest } from 'next/server';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 import { adminError, adminJson, adminOptions, requireAdminAuth } from '@/lib/adminAuth';
-import { normalizeItemStatus, normalizeUserStatus, timestampToDate } from '@/lib/adminMappers';
+import { formatDbErrorMessage, getAdminDbMode, listCollection, listCollectionGroup } from '@/lib/adminDb';
+import {
+  getGhostlyLiveUrl,
+  isOnlineTimestamp,
+  normalizeConversationStatus,
+  normalizeUserStatus,
+} from '@/lib/adminMappers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,66 +19,70 @@ export async function GET(request: NextRequest) {
   const unauthorized = requireAdminAuth(request);
   if (unauthorized) return unauthorized;
 
-  const liveUrl =
-    process.env.NEXT_PUBLIC_APP_URL ||
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-      : 'http://localhost:9002');
+  const liveUrl = getGhostlyLiveUrl();
+  const dbMode = getAdminDbMode();
 
   try {
-    const [usersSnap, chatsSnap] = await Promise.all([
-      getDocs(collection(db, 'users')),
-      getDocs(collection(db, 'chats')),
+    const [users, chats] = await Promise.all([
+      listCollection('users'),
+      listCollection('chats'),
     ]);
 
-    const onlineCutoff = Date.now() - 2.5 * 60 * 1000;
+    let messagesCount = 0;
+    let deletedMessages = 0;
+    try {
+      const msgs = await listCollectionGroup('messages');
+      messagesCount = msgs.length;
+      for (const m of msgs) {
+        if (m.data.deleted) deletedMessages++;
+      }
+    } catch {
+      // Non-fatal if collectionGroup index/rules differ
+    }
+
     let onlineUsers = 0;
     let suspendedUsers = 0;
     let pendingUsers = 0;
-    let blockedLinks = 0;
+    let totalBlocks = 0;
 
-    usersSnap.forEach((docSnap) => {
-      const data = docSnap.data();
-      const status = normalizeUserStatus(data.status);
+    for (const u of users) {
+      const status = normalizeUserStatus(u.data.status);
       if (status === 'Suspended') suspendedUsers++;
       if (status === 'Pending Approval') pendingUsers++;
-      const lastSeen = timestampToDate(data.lastSeen);
-      if (lastSeen && lastSeen.getTime() >= onlineCutoff) onlineUsers++;
-      if (Array.isArray(data.blockedUsers)) blockedLinks += data.blockedUsers.length;
-    });
+      if (isOnlineTimestamp(u.data.lastSeen)) onlineUsers++;
+      if (Array.isArray(u.data.blockedUsers)) totalBlocks += u.data.blockedUsers.length;
+    }
 
-    let pendingChats = 0;
-    let flaggedChats = 0;
-    chatsSnap.forEach((docSnap) => {
-      const status = normalizeItemStatus(docSnap.data().status);
-      if (status === 'Pending') pendingChats++;
-      if (status === 'Rejected') flaggedChats++;
-    });
+    let pendingConversations = 0;
+    let flaggedConversations = 0;
+    for (const c of chats) {
+      const status = normalizeConversationStatus(c.data.status);
+      if (status === 'Pending') pendingConversations++;
+      if (status === 'Rejected') flaggedConversations++;
+    }
 
     return adminJson({
       appName: 'Ghostly',
+      platformId: 'ghostly',
       status: 'healthy',
       liveUrl,
       dbConnected: true,
+      dbMode,
       metrics: {
-        totalUsers: usersSnap.size,
+        totalUsers: users.length,
         onlineUsers,
-        activeSubscriptions: 0,
-        pendingApprovals: pendingUsers + pendingChats,
-        totalBusinesses: 0,
-        totalItems: chatsSnap.size,
         suspendedUsers,
-        flaggedConversations: flaggedChats,
-        blockedRelationships: blockedLinks,
+        totalConversations: chats.length,
+        totalMessages: messagesCount,
+        deletedMessages,
+        flaggedConversations,
+        pendingApprovals: pendingUsers + pendingConversations,
+        totalBlocks,
       },
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
     console.error('Admin health check failed:', error);
-    return adminError(
-      'Database connectivity error',
-      500,
-      error instanceof Error ? error.message : 'Could not query Firestore.'
-    );
+    return adminError('Database connectivity error', 500, formatDbErrorMessage(error));
   }
 }
